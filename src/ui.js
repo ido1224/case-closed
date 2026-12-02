@@ -1,0 +1,564 @@
+// ===== CASE CLOSED — table UI, deck builder, online play =====
+const $app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function lsGet(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+const PHASE = { setup: 'Setup', start: 'Start Phase', main: 'Main Phase', play: 'Play Phase', end: 'End Phase' };
+const TYPE = { normal: 'Normal', rule: 'Rule', split: 'Split Action', action: 'Action' };
+const defBrief = () => ({ atty: 'elaine', deck: 'balanced', custom: Object.assign({}, PRESETS.balanced.c) });
+
+const S = {
+  screen: 'menu', mode: null,
+  name: lsGet('cc.name', '') || 'Counsel',
+  name2: lsGet('cc.name2', '') || 'Opposing Counsel',
+  brief: lsGet('cc.brief', null) || defBrief(),
+  brief2: lsGet('cc.brief2', null) || { atty: 'marcus', deck: 'lockdown', custom: Object.assign({}, PRESETS.lockdown.c) },
+  editing: 'brief', sel: [], sheet: null, pk: [], pkSeq: -1, peek: false, shownPi: -1, confirmLose: false,
+  remote: null, netMsg: '', sentKey: '', roomState: 'loading', tables: [], guestHere: true, toast: '', back: 'menu',
+};
+const NET = { peer: null, conn: null, role: null, code: null, tok: null, guestTok: null, guestCfg: null, lastResp: 0, pubT: null };
+
+function deckCounts(b) { return b.deck === 'custom' ? b.custom : (PRESETS[b.deck] ? PRESETS[b.deck].c : PRESETS.balanced.c); }
+function briefCheck(b) { return deckCheck(b.atty, deckCounts(b)); }
+function deckName(b) { return b.deck === 'custom' ? 'Custom deck' : PRESETS[b.deck].n; }
+function toast(t) { S.toast = t; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = ''; render(); }, 2600); }
+const randCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+
+// ---------- card rendering ----------
+const isRed = s => s === 'H' || s === 'D';
+function cardHTML(id, k, o = {}) {
+  const d = D[k];
+  const cls = ['card'];
+  if (o.big) cls.push('big');
+  if (o.sel) cls.push('sel'); if (o.dim) cls.push('dim'); if (o.fit) cls.push('fit'); if (o.can) cls.push('can');
+  const attrs = o.act ? ` data-a="${o.act}" data-id="${esc(id)}"` : '';
+  const tag = o.act ? 'button' : 'div';
+  if (!d) return `<${tag} class="card unk"${attrs}>?</${tag}>`;
+  cls.push('t-' + d.t);
+  if (d.t === 'normal') {
+    const [v, s] = d.f; if (isRed(s)) cls.push('red');
+    return `<${tag} class="${cls.join(' ')}"${attrs} aria-label="${v} of ${SNAME[s]}"><span class="pip tl">${v}<i>${SYM[s]}</i></span><span class="mid">${SYM[s]}</span><span class="pip br">${v}<i>${SYM[s]}</i></span></${tag}>`;
+  }
+  let band = TYPE[d.t], sub = '';
+  if (d.t === 'rule') { band = 'Rule'; sub = d.d ? 'D' + d.d : 'Permanent'; }
+  if (d.t === 'action') sub = d.ling ? 'Lingering' : 'Instant';
+  if (d.t === 'split') band = 'Split';
+  const face = d.t === 'split' ? `<span class="face ${isRed(d.f[1]) ? 'red' : ''}">${d.f[0]}${SYM[d.f[1]]}</span>` : '';
+  const chip = d.t === 'rule' && chipFor(k) ? ` · ${esc(chipFor(k))}` : '';
+  return `<${tag} class="${cls.join(' ')}"${attrs} aria-label="${esc(d.n)}"><span class="band"><span>${band}</span></span><span class="nm">${esc(d.n)}</span>${face}<span class="sub">${esc(sub)}${o.big ? chip : ''}</span></${tag}>`;
+}
+function tileHTML(r, isAct, pi) {
+  const id = r[0], k = r[1], d = D[k]; if (!d) return '';
+  if (isAct) return `<button class="tile t-${d.t}" data-a="tile" data-id="${esc(id)}" data-k="${esc(k)}" data-p="${pi}"><b>${esc(d.n)}</b><span class="meta"><span>${r[2] ? 'Lingering' : 'Instant'}</span></span></button>`;
+  const dur = r[2] < 0 ? '∞' : r[2];
+  return `<button class="tile t-rule${r[3] ? ' prot' : ''}" data-a="tile" data-id="${esc(id)}" data-k="${esc(k)}" data-d="${esc(dur)}" data-pr="${r[3] ? 1 : 0}" data-p="${pi}"><b>${esc(d.n)}</b><span class="meta"><span>${esc(chipFor(k) || '')}</span><span class="dur${r[2] === 1 ? ' hot' : ''}">${dur}</span></span></button>`;
+}
+function cardText(k) {
+  const d = D[k]; if (!d) return '';
+  if (d.t === 'normal') return `A Normal card: value ${d.f[0]}, ${SNAME[d.f[1]]}. Use it as your legal play when it fits every active Rule.`;
+  return d.tx;
+}
+function tagsHTML(k) {
+  const d = D[k]; if (!d) return '';
+  const t = [TYPE[d.t]];
+  if (d.t === 'rule') t.push(d.d ? 'Duration ' + d.d : 'Permanent');
+  if (d.t === 'action') t.push(d.ling ? 'Lingering' : 'Instant');
+  if (d.t === 'split') t.push('Face ' + d.f[0] + SYM[d.f[1]], 'Instant');
+  return `<div class="tags">${t.concat(d.tags).map(x => `<span class="tag">${esc(x)}</span>`).join('')}</div>`;
+}
+
+// ---------- engine glue ----------
+let rafPending = false;
+function render() {
+  if (rafPending) return; rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; try { draw(); } catch (e) { console.error(e); } });
+}
+HOOK.change = () => { render(); schedulePublish(); };
+function viewerPi() { if (S.mode === 'hot' && G) return G.pending ? G.pending.pi : G.cur; return 0; }
+function currentView() {
+  if (S.mode === 'guest') return S.remote;
+  if (!G) return null;
+  return viewFor(viewerPi());
+}
+function respond(resp) {
+  const v = currentView(); if (!v || !v.req) return;
+  S.sel = []; S.sheet = null; S.peek = false; S.confirmLose = false;
+  if (S.mode === 'guest') {
+    if (S.sentKey === v.gid + ':' + v.req.seq) return;
+    S.sentKey = v.gid + ':' + v.req.seq;
+    if (!guestSend({ type: 'resp', resp: Object.assign({ seq: v.req.seq, gid: v.gid }, resp) })) S.sentKey = '';
+    render(); return;
+  }
+  const pd = G && G.pending;
+  if (!pd || pd.req.seq !== v.req.seq) return;
+  G.pending = null; pd.res(resp);
+}
+function startLocal(mode) {
+  const b1 = S.brief, c1 = briefCheck(b1);
+  if (c1.errs.length) { toast('Your brief has problems: ' + c1.errs[0]); return; }
+  let p2;
+  if (mode === 'ai') {
+    const atts = Object.keys(ATT).filter(a => a !== b1.atty);
+    const at = atts[Math.floor(Math.random() * atts.length)];
+    const pre = at === 'calvin' ? 'veteran' : ['balanced', 'lockdown', 'speed'][Math.floor(Math.random() * 3)];
+    p2 = { nm: ATT[at].n.split(' ')[0] + ' (CPU)', atty: at, counts: PRESETS[pre].c, ctrl: 'ai' };
+  } else {
+    const c2 = briefCheck(S.brief2);
+    if (c2.errs.length) { toast('Player 2’s brief has problems: ' + c2.errs[0]); return; }
+    p2 = { nm: S.name2, atty: S.brief2.atty, counts: deckCounts(S.brief2), ctrl: 'local' };
+  }
+  S.lastLocal = mode;
+  newGame({ players: [{ nm: S.name, atty: b1.atty, counts: deckCounts(b1), ctrl: 'local' }, p2] });
+  S.mode = mode; S.screen = 'game'; S.sel = []; S.sheet = null; S.shownPi = -1;
+  runGame(); render();
+}
+function leaveGame() {
+  if (G && !G.over) abortGame(-1, 'The game was abandoned.');
+  netDestroy();
+  NET.role = null; NET.guestTok = null; S.remote = null; S.mode = null; S.screen = 'menu'; S.sheet = null;
+  render();
+}
+
+// ---------- online (PeerJS: browser-to-browser, no accounts) ----------
+const PFX = 'case-closed-v1-';
+function initRoom() {
+  S.roomState = typeof Peer !== 'undefined' ? 'ok' : 'none';
+  const m = (location.hash || '').match(/^#join-([A-Za-z0-9]{4,6})$/);
+  if (m) S.invite = m[1].toUpperCase();
+  render();
+}
+function inviteLink(code) { return location.origin + location.pathname + '#join-' + code; }
+function netDestroy() {
+  try { NET.conn && NET.conn.close(); } catch (e) { }
+  try { NET.peer && NET.peer.destroy(); } catch (e) { }
+  NET.peer = null; NET.conn = null;
+}
+function openTable() {
+  const c = briefCheck(S.brief); if (c.errs.length) { toast('Fix your brief first: ' + c.errs[0]); return; }
+  if (S.roomState !== 'ok') { toast('Online play could not load. Check your internet connection and reload.'); return; }
+  netDestroy();
+  NET.code = randCode(); NET.role = 'host'; NET.guestTok = null; NET.lastResp = 0;
+  S.mode = 'host'; S.screen = 'hostwait'; S.netMsg = 'Opening the table…'; S.guestHere = false;
+  const peer = new Peer(PFX + NET.code); NET.peer = peer;
+  peer.on('open', () => { if (NET.peer !== peer) return; S.netMsg = ''; render(); });
+  peer.on('error', e => {
+    if (NET.peer !== peer) return;
+    if (e.type === 'unavailable-id' && S.screen === 'hostwait') { openTable(); return; }
+    if (e.type === 'peer-unavailable') return;
+    S.netMsg = 'Connection problem (' + e.type + '). Your friend may not be able to reach you.'; render();
+  });
+  peer.on('disconnected', () => { if (NET.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (e) { } }, 1000); });
+  peer.on('connection', conn => {
+    conn.on('data', d => onHostData(conn, d));
+    conn.on('close', () => { if (conn === NET.conn) { S.guestHere = false; render(); } });
+  });
+  render();
+}
+function sanitizeGuest(pr) {
+  const at = ATT[pr.at] ? pr.at : 'elaine';
+  const counts = {};
+  if (pr.counts && typeof pr.counts === 'object') for (const k of NONNORMAL) { const n = Math.max(0, Math.min(3, pr.counts[k] | 0)); if (n) counts[k] = n; }
+  const ok = !deckCheck(at, counts).errs.length;
+  return { nm: String(pr.nm || 'Opposing Counsel').slice(0, 24), at, counts: ok ? counts : PRESETS[at === 'calvin' ? 'veteran' : 'balanced'].c };
+}
+function startOnline() {
+  const g = NET.guestCfg;
+  newGame({ players: [{ nm: S.name, atty: S.brief.atty, counts: deckCounts(S.brief), ctrl: 'local' }, { nm: g.nm, atty: g.at, counts: g.counts, ctrl: 'remote' }] });
+  G.gid = Math.floor(Math.random() * 1e9);
+  NET.lastResp = 0;
+  S.screen = 'game'; S.sel = []; S.sheet = null;
+  runGame(); render(); schedulePublish();
+}
+function onHostData(conn, d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.type === 'hello') {
+    if (typeof d.tok !== 'string') return;
+    if (!NET.guestTok) {
+      if (S.screen !== 'hostwait') { try { conn.send({ type: 'full' }); } catch (e) { } return; }
+      NET.guestTok = d.tok; NET.conn = conn; S.guestHere = true; NET.guestCfg = sanitizeGuest(d); startOnline();
+    } else if (d.tok === NET.guestTok) {
+      NET.conn = conn; S.guestHere = true; schedulePublish(); render();
+    } else { try { conn.send({ type: 'full' }); } catch (e) { } setTimeout(() => { try { conn.close(); } catch (e) { } }, 800); }
+    return;
+  }
+  if (conn !== NET.conn || !G) return;
+  if (d.type === 'concede' && d.gid === G.gid && !G.over) { abortGame(0, `${G.players[1].nm} concedes. Case closed: ${G.players[0].nm} wins.`); return; }
+  if (d.type === 'resp') {
+    const r = d.resp;
+    if (!r || typeof r !== 'object' || r.gid !== G.gid || typeof r.seq !== 'number' || r.seq <= NET.lastResp) return;
+    const pd = G.pending;
+    if (pd && pd.pi === 1 && pd.req.seq === r.seq) {
+      NET.lastResp = r.seq;
+      const x = {}; for (const k of ['a', 'id', 'ids', 'v', 'ok']) if (k in r) x[k] = r[k];
+      G.pending = null; pd.res(x);
+    }
+  }
+}
+function schedulePublish() {
+  if (S.mode !== 'host' || !G || NET.pubT) return;
+  NET.pubT = setTimeout(() => {
+    NET.pubT = null;
+    if (!G || !NET.conn || !NET.conn.open) return;
+    const st = viewFor(1, 40); st.gid = G.gid;
+    try { NET.conn.send({ type: 'st', st }); } catch (e) { console.warn('send failed', e); }
+  }, 40);
+}
+function joinTable(code) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (code.length < 4) { toast('Table codes have 4 characters.'); return; }
+  const c = briefCheck(S.brief); if (c.errs.length) { toast('Fix your brief first: ' + c.errs[0]); return; }
+  if (S.roomState !== 'ok') { toast('Online play could not load. Check your internet connection and reload.'); return; }
+  netDestroy();
+  const toks = lsGet('cc.toks', {}); if (!toks[code]) { toks[code] = Math.random().toString(36).slice(2, 12); lsSet('cc.toks', toks); }
+  NET.role = 'guest'; NET.code = code; NET.tok = toks[code];
+  S.mode = 'guest'; S.screen = 'game'; S.remote = null; S.sentKey = ''; S.netMsg = 'Connecting to table ' + code + '…'; S.invite = null;
+  try { history.replaceState(null, '', location.pathname); } catch (e) { }
+  const peer = new Peer(); NET.peer = peer;
+  peer.on('open', () => { if (NET.peer === peer) connectGuest(); });
+  peer.on('error', e => {
+    if (NET.peer !== peer) return;
+    S.netMsg = e.type === 'peer-unavailable' ? `No open table with the code ${code}. Check the code, or ask your friend to open the table again.` : 'Connection problem (' + e.type + ').';
+    render();
+  });
+  peer.on('disconnected', () => { if (NET.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (e) { } }, 1000); });
+  render();
+}
+function connectGuest() {
+  const peer = NET.peer; if (!peer) return;
+  const conn = peer.connect(PFX + NET.code, { reliable: true }); NET.conn = conn;
+  conn.on('open', () => {
+    conn.send({ type: 'hello', tok: NET.tok, nm: S.name, at: S.brief.atty, counts: deckCounts(S.brief) });
+    S.netMsg = S.remote ? '' : 'Connected. Waiting for the game to start…';
+    render();
+  });
+  conn.on('data', d => {
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'st' && d.st && typeof d.st === 'object') { if (!S.remote || S.remote.gid !== d.st.gid) S.sentKey = ''; S.remote = d.st; S.netMsg = ''; }
+    else if (d.type === 'full') { S.remote = null; S.netMsg = 'This table already has two players.'; }
+    render();
+  });
+  conn.on('close', () => {
+    if (NET.conn !== conn || NET.role !== 'guest') return;
+    S.netMsg = 'Lost the connection to the host. Reconnecting…'; S.sentKey = ''; render();
+    setTimeout(() => { if (NET.role === 'guest' && NET.conn === conn && NET.peer && !NET.peer.destroyed) connectGuest(); }, 2000);
+  });
+}
+function guestSend(msg) {
+  if (NET.conn && NET.conn.open) { try { NET.conn.send(msg); return true; } catch (e) { } }
+  toast('Not connected to the host right now.'); return false;
+}
+function concede() {
+  const v = currentView(); if (!v || v.over) { leaveGame(); return; }
+  if (S.mode === 'guest') { guestSend({ type: 'concede', gid: v.gid }); S.sheet = null; toast('You conceded.'); return; }
+  const me = viewerPi();
+  abortGame(1 - me, `${G.players[me].nm} concedes. Case closed: ${G.players[1 - me].nm} wins.`);
+  S.sheet = null;
+}
+function copyInvite() {
+  const link = inviteLink(NET.code);
+  try { navigator.clipboard.writeText(link).then(() => toast('Invite link copied.'), () => toast(link)); } catch (e) { toast(link); }
+}
+
+// ---------- drawing ----------
+function draw() {
+  let h = '';
+  switch (S.screen) {
+    case 'menu': h = menuHTML(); break;
+    case 'brief': h = briefHTML(); break;
+    case 'hotsetup': h = hotHTML(); break;
+    case 'rules': h = rulesHTML(); break;
+    case 'hostwait': h = hostWaitHTML(); break;
+    case 'game': h = gameHTML(); break;
+  }
+  if (S.toast) h += `<div class="toast" role="status">${esc(S.toast)}</div>`;
+  const ae = document.activeElement, aid = ae && ae.id, ss = ae && ae.selectionStart;
+  const hs = document.querySelector('.hand'), hsx = hs ? hs.scrollLeft : 0;
+  $app.innerHTML = h;
+  if (aid) { const el = document.getElementById(aid); if (el) { el.focus(); try { if (ss != null) el.setSelectionRange(ss, ss); } catch (e) { } } }
+  const hs2 = document.querySelector('.hand'); if (hs2) hs2.scrollLeft = hsx;
+}
+function menuHTML() {
+  const b = S.brief, c = briefCheck(b), A = ATT[b.atty];
+  let online;
+  if (S.roomState === 'loading') online = `<p class="muted">Loading…</p>`;
+  else if (S.roomState === 'none') online = `<p class="note">Online play could not load. Check your internet connection and reload the page.</p>`;
+  else online = `<div class="row"><button class="btn primary" data-a="host">Open a table</button><span class="muted">then send your friend the invite link</span></div>
+      <div class="row"><input type="text" id="joincode" maxlength="6" placeholder="ABCD" value="${esc(S.invite || '')}" style="max-width:120px;text-transform:uppercase" aria-label="Table code"><button class="btn${S.invite ? ' primary' : ''}" data-a="joincode">Join table</button></div>
+      <p class="note">No accounts needed. Whoever opens the table keeps this page open while you play.</p>`;
+  const invite = S.invite ? `<section class="panel" style="border-color:var(--brass)"><span class="eyebrow">You are invited</span><h2>Table ${esc(S.invite)}</h2><p class="muted" style="margin:0">Set your name and brief below if you like, then join.</p><div class="row"><button class="btn primary" data-a="join" data-code="${esc(S.invite)}">Join table ${esc(S.invite)}</button></div></section>` : '';
+  return `<div class="menu">
+  <div class="crest"><span class="eyebrow">The court is now in session</span><h1>CASE <em>Closed</em></h1><p>A two-player duel of counsel. Play Rules that bind both sides, then make a legal play every turn. Empty your deck first, or leave your rival with nothing legal to play.</p></div>
+  ${invite}<section class="panel"><label class="eyebrow" for="name">Your name</label><input type="text" id="name" maxlength="20" value="${esc(S.name)}"></section>
+  <section class="panel"><div class="brief-sum"><div><span class="eyebrow">Your brief</span><h2>${esc(A.n)}</h2><div class="muted">${esc(A.ep)} · ${esc(deckName(b))} · ${c.size} cards</div></div><button class="btn" data-a="editbrief" data-w="brief">Change brief</button></div>
+   ${c.errs.length ? `<div class="errs">${esc(c.errs.join(' · '))}</div>` : ''}</section>
+  <section class="panel"><h2>Play</h2><div class="modes">
+    <button class="mode" data-a="ai"><b>Against the computer</b><span>A computer attorney with a random brief.</span></button>
+    <button class="mode" data-a="hotsetup"><b>Pass and play</b><span>Two players, one device. Hands stay hidden between turns.</span></button>
+    <button class="mode" data-a="rules"><b>How to play</b><span>The rulebook in two minutes.</span></button>
+  </div></section>
+  <section class="panel"><h2>Online</h2>${online}</section>
+  </div>`;
+}
+function briefHTML() {
+  const key = S.editing, b = S[key];
+  const c = briefCheck(b);
+  const attys = Object.keys(ATT).map(a => `<button class="atty${b.atty === a ? ' on' : ''}" data-a="setatty" data-v="${a}"><b>${esc(ATT[a].n)}</b><i>${esc(ATT[a].ep)}</i><span>${esc(ATT[a].tx)}</span></button>`).join('');
+  const pres = Object.keys(PRESETS).map(p => {
+    const bad = deckCheck(b.atty, PRESETS[p].c).errs.length;
+    return `<button class="preset${b.deck === p ? ' on' : ''}" data-a="setdeck" data-v="${p}" ${bad ? 'disabled' : ''}><b>${esc(PRESETS[p].n)}</b><span>${esc(PRESETS[p].d)}</span></button>`;
+  }).join('') + `<button class="preset${b.deck === 'custom' ? ' on' : ''}" data-a="setdeck" data-v="custom"><b>Custom deck</b><span>Pick every card yourself below.</span></button>`;
+  let builder = '';
+  if (b.deck === 'custom') {
+    const color = { rule: 'var(--rule)', split: 'var(--split)', action: 'var(--act)' };
+    const groups = ['rule', 'split', 'action'].map(t => {
+      const rows = NONNORMAL.filter(k => D[k].t === t).map(k => {
+        const n = b.custom[k] | 0, dis = b.atty === 'calvin' && t === 'rule';
+        return `<div class="bld-row"><span class="stripe" style="background:${color[t]}"></span><div style="min-width:0"><div class="nm">${esc(D[k].n)}${t === 'split' ? ` <span class="muted">${D[k].f[0]}${SYM[D[k].f[1]]}</span>` : ''}${t === 'rule' ? ` <span class="muted">${D[k].d ? 'D' + D[k].d : 'Perm.'}</span>` : ''}</div><div class="tx">${esc(D[k].tx)}</div></div>
+        <div class="stepper"><button data-a="cnt" data-k="${k}" data-d="-1" ${n <= 0 ? 'disabled' : ''} aria-label="Remove one">−</button><b>${n}</b><button data-a="cnt" data-k="${k}" data-d="1" ${n >= 3 || dis ? 'disabled' : ''} aria-label="Add one">+</button></div></div>`;
+      }).join('');
+      return `<h3 class="eyebrow" style="margin-top:8px">${t === 'rule' ? 'Rule cards' : t === 'split' ? 'Split Action cards' : 'Non-Split Action cards'}</h3>${rows}`;
+    }).join('');
+    builder = `<section class="panel"><div class="row" style="justify-content:space-between"><h2>Custom deck</h2><div class="row"><span class="muted">Copy from</span>${Object.keys(PRESETS).map(p => `<button class="btn sm" data-a="copypre" data-v="${p}">${esc(PRESETS[p].n)}</button>`).join('')}<button class="btn sm ghost" data-a="clearcustom">Clear</button></div></div>
+      <p class="muted" style="margin:0">All 32 Normal cards (1–8 in every suit) are always included. Add 8 to 28 more, at most 3 of each.</p><div class="builder">${groups}</div></section>`;
+  }
+  return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="briefdone">‹ Back</button><span class="eyebrow">${key === 'brief2' ? 'Player 2’s brief' : 'Your brief'}</span></div>
+   <section class="panel"><h2>Choose your Attorney</h2><div class="attys">${attys}</div></section>
+   <section class="panel"><h2>Choose your deck</h2><div class="presets">${pres}</div></section>
+   ${builder}
+   <div class="valid"><div><b>${c.size} cards</b> <span class="muted">· ${c.nn} non-Normal</span><div class="${c.errs.length ? 'errs' : 'oks'}">${c.errs.length ? esc(c.errs.join(' · ')) : 'Deck is legal.'}</div></div><button class="btn primary" data-a="briefdone">Done</button></div></div>`;
+}
+function hotHTML() {
+  const card = (key, label, nameId, name) => { const b = S[key], c = briefCheck(b); return `<section class="panel"><span class="eyebrow">${label}</span><input type="text" id="${nameId}" maxlength="20" value="${esc(name)}" aria-label="${label} name"><div class="brief-sum"><div><b>${esc(ATT[b.atty].n)}</b> <span class="muted">· ${esc(deckName(b))} · ${c.size} cards</span>${c.errs.length ? `<div class="errs">${esc(c.errs[0])}</div>` : ''}</div><button class="btn sm" data-a="editbrief" data-w="${key}">Change brief</button></div></section>`; };
+  return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="tomenu">‹ Back</button><span class="eyebrow">Pass and play</span></div>
+  ${card('brief', 'Player 1', 'name', S.name)}${card('brief2', 'Player 2', 'name2', S.name2)}
+  <p class="note">The first player is chosen at random. Between decisions the screen covers itself so you can hand the device over without showing your hand.</p>
+  <div class="row"><button class="btn primary" data-a="hot">Start the case</button></div></div>`;
+}
+function hostWaitHTML() {
+  return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="leave">‹ Close table</button><span class="eyebrow">Online table</span></div>
+  <section class="panel" style="align-items:flex-start"><span class="eyebrow">Table code</span><h1 style="font-size:64px;letter-spacing:.12em">${esc(NET.code)}</h1>
+  ${S.netMsg ? `<p class="muted">${esc(S.netMsg)}</p>` : `<p>Waiting for an opponent. Send your friend the invite link, or tell them the code to type under <b>Online</b>.</p>
+  <div class="row"><button class="btn primary" data-a="copyinvite">Copy invite link</button></div><p class="muted" style="word-break:break-all;margin:0">${esc(inviteLink(NET.code))}</p>`}
+  <p class="muted">You play as ${esc(ATT[S.brief.atty].n)} with ${esc(deckName(S.brief))}. Keep this page open and your screen on: the game runs on your device.</p></section></div>`;
+}
+function rulesHTML() {
+  return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="tomenu">‹ Back</button><span class="eyebrow">How to play</span></div>
+  <div class="rules-doc">
+  <h3>Two ways to win</h3><ul><li><b>Deck-Out.</b> If your deck is empty at your End Phase, you win at once.</li><li><b>Restriction.</b> If a player has no legal play in their Play Phase, they lose at once.</li></ul>
+  <h3>Your brief</h3><p>Pick one Attorney (a leader with a power that is always in play) and a deck: all 32 Normal cards (1–8 in ♠ ♥ ♣ ♦) plus 8–28 Rule and Action cards, max 3 copies each. Both players start with 6 cards.</p>
+  <h3>Each turn</h3><ul>
+   <li><b>Start.</b> Every Rule’s duration ticks down by 1, on both sides. Rules that reach 0 expire. Your lingering Actions clear.</li>
+   <li><b>Main.</b> Play any number of Rules (max 4 in your Rule Zone, no duplicates) and an Action if your Action Zone has room (1 slot, Calvin 2).</li>
+   <li><b>Play.</b> Make one legal play: a Normal card, or a Split card’s face, that satisfies <i>every</i> active Rule from both zones. Burden of Proof and Disproportionate Representation make it two cards.</li>
+   <li><b>End.</b> Deck empty? You win. Otherwise draw up to your hand floor of 6 (never discard down), then any Closing draw. Instant Actions clear.</li></ul>
+  <h3>Card colours</h3><ul><li><b style="color:#5fb3ad">Rules</b> bind both players. Value Rules (≥5, ≤4, even, odd), Suit Rules (only ♥, no ♠) and Quantity Rules (two cards).</li><li><b style="color:#a58ad6">Split Actions</b> can be played as their effect in the Main Phase or as their printed face (like 3♣) for your legal play.</li><li><b style="color:#e0a04a">Actions</b> are pure effects.</li></ul>
+  <h3>First turn</h3><p>The first player may play at most 2 Rules and no Actions on their very first turn.</p>
+  <h3>Reading the table</h3><p>The green bench shows the top of the shared play pile and every active restriction as a chip. In your Main Phase, a gold underline marks the cards in your hand that fit right now; glowing cards can be played as a Rule or Action. Tap any card for its full text.</p>
+  <h3>Tip</h3><p>Before you lay down a Rule, make sure you can still make a legal play afterwards. Rules cannot be taken back.</p>
+  </div></div>`;
+}
+
+function gameHTML() {
+  const v = currentView();
+  if (!v) {
+    return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="leave">‹ Leave</button><span class="eyebrow">Table ${esc(NET.code || '')}</span></div><section class="panel"><h2>Online table</h2><p>${esc(S.netMsg || 'Connecting…')}</p></section></div>`;
+  }
+  if (S.mode === 'hot' && !v.over && S.shownPi !== v.me) {
+    const nm = v.p[v.me].nm;
+    return `<div class="cover"><span class="eyebrow">Pass the device</span><h2>${esc(nm)}</h2><p class="muted">${v.cur === v.me ? 'It is your turn.' : 'You have a decision to make.'}</p><button class="btn primary" data-a="reveal">I am ${esc(nm)}, show my hand</button></div>`;
+  }
+  const meI = v.me, me = v.p[meI], op = v.p[1 - meI];
+  const req = v.req && !(S.mode === 'guest' && S.sentKey === v.gid + ':' + v.req.seq) ? v.req : null;
+  if (req && req.seq !== S.pkSeq) { S.pkSeq = req.seq; S.pk = []; S.peek = false; if (req.t !== 'play') S.sel = []; if (req.t !== 'main') S.confirmLose = false; }
+  const seat = (p, pi, mine) => {
+    const A = ATT[p.at] || { n: '?', ep: '' };
+    return `<div class="seat${v.cur === pi && !v.over ? ' turn' : ''}"><div class="who"><b>${esc(p.nm)}</b><span>${esc(A.n)} · ${esc(A.ep)}</span></div>
+      <button class="icon-btn" data-a="attyinfo" data-p="${pi}" aria-label="Attorney ability">⚖</button>
+      <div class="stat" title="Cards in hand"><b>${p.hc}</b><i>Hand</i></div>
+      <div class="stat${p.dc <= 5 ? ' low' : ''}" title="Cards left in deck"><b>${p.dc}</b><i>Deck</i></div>
+      <button class="stat" data-a="disc" data-p="${pi}" title="Discard pile"><b>${p.dz}</b><i>Discard</i></button>
+      ${mine ? `<button class="icon-btn" data-a="gamemenu" aria-label="Game menu">☰</button>` : ''}</div>`;
+  };
+  const zones = (p, pi) => `<div class="zones"><div class="zone rules">${p.r.length ? p.r.map(r => tileHTML(r, false, pi)).join('') : '<span class="empty">No Rules</span>'}</div><div class="zone acts">${p.a.length ? p.a.map(a => tileHTML(a, true, pi)).join('') : '<span class="empty">Action Zone</span>'}</div></div>`;
+  const top = v.pile.length ? v.pile[v.pile.length - 1] : null;
+  const chips = v.chips.length ? v.chips.map(c => `<span class="chip${c[1] ? ' off' : ''}">${esc(c[0])}</span>`).join('') : '<span class="chip free">Any Normal card</span>';
+  const mods = [];
+  if (v.tf.v) mods.push('Value Rules ignored'); if (v.tf.s) mods.push('Suit Rules ignored'); if (v.tf.q) mods.push('1 card only');
+  if (v.tf.dj) mods.push('Double Jeopardy pending'); if (v.tf.cl) mods.push('+2 Closing draw');
+  const turnName = v.p[v.cur].nm;
+  const bench = `<section class="bench"><div class="turnline"><span>Turn ${v.turn} · ${esc(PHASE[v.ph] || '')}</span><span>${esc(turnName)}</span></div>
+    <div class="benchrow"><div class="pile">${top ? cardHTML(top[0], top[1], { act: 'pilecard' }) : '<div class="card back"></div>'}<span class="count">Pile ${v.pc}</span></div>
+    <div class="law"><span class="lbl">A legal play must be</span><div class="chips">${chips}${mods.map(m => `<span class="chip mod">${esc(m)}</span>`).join('')}</div></div></div>
+    <button class="lastlog" data-a="log" aria-label="Open the court record">${v.log.slice(-3).map(l => `<span>${esc(l)}</span>`).join('')}</button></section>`;
+  // hand
+  const fit = new Set(v.fit || []);
+  const hand = (me.h || []).map(([id, k]) => {
+    const o = { act: 'hand' };
+    if (req && req.t === 'main') { o.fit = fit.has(id); o.can = req.rules.includes(id) || req.acts.includes(id); }
+    if (req && req.t === 'play') { o.dim = !req.ids.includes(id); o.sel = S.sel.includes(id); o.fit = !o.dim; }
+    return cardHTML(id, k, o);
+  }).join('');
+  // bar
+  let bar = '';
+  if (v.over) bar = `<div class="msg"><b>Case closed.</b></div>`;
+  else if (req && req.t === 'main') {
+    bar = `<div class="msg">${v.ok ? 'You have a legal play.' : '<b style="color:var(--bad)">No legal play right now.</b> Change the Rules first.'}</div>
+      ${req.atty ? `<button class="btn sm" data-a="useatty">${esc(req.atty)}</button>` : ''}${req.amnesty ? `<button class="btn sm" data-a="amnesty">Amnesty</button>` : ''}
+      <button class="btn primary" data-a="toplay">${S.confirmLose ? 'Confirm: go to Play' : 'To Play Phase ›'}</button>`;
+  } else if (req && req.t === 'play') {
+    bar = `<div class="msg">Choose <b>${req.n}</b> card${req.n > 1 ? 's' : ''} that fit every Rule. ${S.sel.length}/${req.n}</div><button class="btn primary" data-a="makeplay" ${S.sel.length === req.n ? '' : 'disabled'}>Make legal play</button>`;
+  } else if (req && S.peek) bar = `<div class="msg">Looking at the table.</div><button class="btn primary" data-a="unpeek">Back to your decision</button>`;
+  else if (S.mode === 'guest' && v.req && S.sentKey === v.gid + ':' + v.req.seq) bar = `<div class="msg">Sending to the table…</div>`;
+  else if (v.wait >= 0) bar = `<div class="msg">Waiting for <b>${esc(v.p[v.wait].nm)}</b>…</div>`;
+  else bar = `<div class="msg">…</div>`;
+  let over = '';
+  if (req && !S.peek && (req.t === 'pick' || req.t === 'yn' || req.t === 'info')) over += decisionHTML(req);
+  if (S.sheet) over += sheetHTML(v, req);
+  if (v.over && !S.sheet) {
+    const w = v.win, title = w < 0 ? 'Adjourned' : (S.mode === 'hot' ? `${v.p[w].nm} wins` : (w === meI ? 'You win' : 'You lose'));
+    over += `<div class="verdict"><div class="card-v"><span class="eyebrow" style="color:var(--red)">Verdict</span><h2>${esc(title)}</h2><p>${esc(v.why)}</p><div class="row" style="justify-content:center">${S.mode !== 'guest' && w >= 0 ? '<button class="btn primary" data-a="rematch">Rematch</button>' : ''}<button class="btn" data-a="log">Court record</button><button class="btn" data-a="leave">Main menu</button></div>${S.mode === 'guest' ? '<p class="muted" style="font-size:13px">The host can start a rematch.</p>' : ''}</div></div>`;
+  }
+  const banner = (S.mode === 'guest' && S.netMsg) || (S.mode === 'host' && !S.guestHere && !v.over) ? `<div class="note" style="color:var(--brass)">${esc(S.mode === 'guest' ? S.netMsg : 'Your opponent disconnected. Waiting for them to reconnect…')}</div>` : '';
+  return `<div class="game">${banner}${seat(op, 1 - meI, false)}${zones(op, 1 - meI)}${bench}${zones(me, meI)}${seat(me, meI, true)}<div class="hand" aria-label="Your hand">${hand || '<span class="muted">Your hand is empty.</span>'}</div><div class="bar">${bar}</div></div>${over}`;
+}
+function decisionHTML(req) {
+  if (req.t === 'yn') return `<div class="scrim"><div class="sheet" role="dialog"><h3>${esc(req.title)}</h3><div class="actions"><button class="btn ghost" data-a="peek">Look at table</button><button class="btn" data-a="yn" data-v="0">${esc(req.no)}</button><button class="btn primary" data-a="yn" data-v="1">${esc(req.yes)}</button></div></div></div>`;
+  if (req.t === 'info') return `<div class="scrim"><div class="sheet" role="dialog"><h3>${esc(req.title)}</h3><div class="grid">${req.cards.map(c => cardHTML(c[0], c[1])).join('') || '<span class="muted">No cards.</span>'}</div><div class="actions"><button class="btn primary" data-a="infook">OK</button></div></div></div>`;
+  const n = S.pk.length, ok = n >= req.min && n <= req.max;
+  const items = req.cards.map(c => {
+    const on = S.pk.includes(c[0]);
+    if (c.length > 2) { // rule
+      const dur = c[2] < 0 ? '∞' : c[2];
+      return `<button class="tile t-rule${c[3] ? ' prot' : ''}" data-a="pk" data-id="${esc(c[0])}" style="${on ? 'box-shadow:0 0 0 3px var(--brass)' : ''};width:120px"><b>${esc(D[c[1]] ? D[c[1]].n : '?')}</b><span class="meta"><span>${c[4] != null ? esc((currentView().p[c[4]] || {}).nm || '') : ''}</span><span class="dur">${dur}</span></span></button>`;
+    }
+    return cardHTML(c[0], c[1], { act: 'pk', sel: on });
+  }).join('');
+  const hint = req.min === req.max ? `Choose ${req.min}.` : req.min === 0 ? `Choose up to ${req.max}.` : `Choose ${req.min} to ${req.max}.`;
+  return `<div class="scrim"><div class="sheet" role="dialog"><h3>${esc(req.title)}</h3><span class="muted">${hint}</span><div class="grid">${items}</div>
+   <div class="actions"><button class="btn ghost" data-a="peek">Look at table</button><button class="btn primary" data-a="pkok" ${ok ? '' : 'disabled'}>Confirm${req.max > 1 || req.min === 0 ? ` (${n})` : ''}</button></div></div></div>`;
+}
+function sheetHTML(v, req) {
+  const sh = S.sheet;
+  const close = `<button class="btn" data-a="close">Close</button>`;
+  if (sh.kind === 'log') {
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>Court record</h3><div class="logbox">${v.log.map(l => l.startsWith('—') ? `<div class="turnhd">${esc(l)}</div>` : `<div>${esc(l)}</div>`).join('')}</div><div class="actions">${close}</div></div></div>`;
+  }
+  if (sh.kind === 'menu') {
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>Game</h3><p class="muted">${S.mode === 'guest' || S.mode === 'host' ? `Online table ${esc(NET.code)}.` : ''} Conceding ends the game as a loss for you.</p><div class="actions">${!v.over ? '<button class="btn danger" data-a="concede">Concede</button>' : ''}<button class="btn" data-a="leave">Leave to menu</button>${close}</div></div></div>`;
+  }
+  if (sh.kind === 'atty') {
+    const p = v.p[sh.p], A = ATT[p.at]; if (!A) return '';
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><span class="eyebrow">${esc(p.nm)}’s Attorney</span><h3>${esc(A.n)} · <i>${esc(A.ep)}</i></h3><p class="quote">${esc(A.tx)}</p>${p.at === 'owen' && p.ow ? '<p class="muted">Already used this game.</p>' : ''}<div class="actions">${close}</div></div></div>`;
+  }
+  if (sh.kind === 'disc') {
+    const p = v.p[sh.p];
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>${esc(p.nm)}’s discard pile (${p.dz})</h3><span class="muted">${p.dz > p.dt.length ? `Most recent ${p.dt.length}, newest last.` : 'Newest last.'}</span><div class="grid">${p.dt.map(c => cardHTML(c[0], c[1], { act: 'peekcard', id: c[0] })).join('') || '<span class="muted">Empty.</span>'}</div><div class="actions">${close}</div></div></div>`;
+  }
+  // card detail
+  const k = sh.k, d = D[k]; if (!d) return '';
+  let extra = '', btns = '';
+  if (sh.kind === 'tile') {
+    extra = `<p class="muted">In ${esc(v.p[sh.p].nm)}’s ${d.t === 'rule' ? 'Rule' : 'Action'} Zone${sh.d != null ? ` · duration ${esc(sh.d)}` : ''}${sh.pr ? ' · protected by Sustained Ruling' : ''}.</p>`;
+  }
+  if (sh.kind === 'hand') {
+    const id = sh.id;
+    if (isNk(k) && v.fit) extra += v.fit.includes(id) ? `<p class="oks">Fits every active Rule right now.</p>` : `<p class="block">Does not fit the active Rules right now.</p>`;
+    if (req && req.t === 'main') {
+      if (d.t === 'rule') btns += req.rules.includes(id) ? `<button class="btn primary" data-a="playrule" data-id="${esc(id)}">Play Rule</button>` : `<span class="block">${esc(req.no && req.no[id] || 'Cannot be played now')}</span>`;
+      if (d.t === 'action' || d.t === 'split') btns += req.acts.includes(id) ? `<button class="btn primary" data-a="playact" data-id="${esc(id)}">Use as Action</button>` : `<span class="block">${esc(req.no && req.no[id] || 'Cannot be used now')}</span>`;
+      if (d.t === 'split') extra += `<p class="muted">Or keep it and play its ${d.f[0]}${SYM[d.f[1]]} face as your legal play.</p>`;
+    } else if (!v.over && v.cur !== v.me) extra += `<p class="muted">It is ${esc(v.p[v.cur].nm)}’s turn.</p>`;
+  }
+  return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><div class="detail">${cardHTML(sh.id, k, { big: true })}<div class="txt"><h3>${esc(d.n)}</h3>${tagsHTML(k)}<p class="quote">${esc(cardText(k))}</p>${extra}</div></div><div class="actions">${btns}${close}</div></div></div>`;
+}
+const isNk = k => D[k] && (D[k].t === 'normal' || D[k].t === 'split');
+
+// ---------- events ----------
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'name') { S.name = t.value.slice(0, 20) || 'Counsel'; lsSet('cc.name', t.value.slice(0, 20)); }
+  if (t.id === 'name2') { S.name2 = t.value.slice(0, 20) || 'Opposing Counsel'; lsSet('cc.name2', t.value.slice(0, 20)); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'joincode') joinTable(e.target.value);
+  if (e.key === 'Escape' && S.sheet) { S.sheet = null; render(); }
+});
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  if (el.dataset.a === 'close' && e.target.closest('[data-stop]') && !e.target.closest('button[data-a="close"]')) return;
+  const a = el.dataset.a, ds = el.dataset;
+  const v = S.screen === 'game' ? currentView() : null;
+  const req = v && v.req && !(S.mode === 'guest' && S.sentKey === v.gid + ':' + v.req.seq) ? v.req : null;
+  const num = x => { const n = Number(x); return isNaN(n) ? x : n; };
+  switch (a) {
+    case 'editbrief': S.editing = ds.w; S.back = S.screen; S.screen = 'brief'; break;
+    case 'setatty': { const b = S[S.editing]; b.atty = ds.v; if (deckCheck(b.atty, deckCounts(b)).errs.length && b.atty === 'calvin') b.deck = 'veteran'; break; }
+    case 'setdeck': S[S.editing].deck = ds.v; break;
+    case 'cnt': { const b = S[S.editing]; const n = Math.max(0, Math.min(3, (b.custom[ds.k] | 0) + Number(ds.d))); if (n) b.custom[ds.k] = n; else delete b.custom[ds.k]; break; }
+    case 'copypre': S[S.editing].custom = Object.assign({}, PRESETS[ds.v].c); break;
+    case 'clearcustom': S[S.editing].custom = {}; break;
+    case 'briefdone': lsSet('cc.' + S.editing, S[S.editing]); S.screen = S.back || 'menu'; break;
+    case 'rules': S.screen = 'rules'; break;
+    case 'tomenu': S.screen = 'menu'; break;
+    case 'hotsetup': S.screen = 'hotsetup'; break;
+    case 'ai': startLocal('ai'); return;
+    case 'hot': startLocal('hot'); return;
+    case 'host': openTable(); return;
+    case 'join': joinTable(ds.code); return;
+    case 'joincode': { const i = document.getElementById('joincode'); joinTable(i && i.value); return; }
+    case 'leave': leaveGame(); return;
+    case 'copyinvite': copyInvite(); return;
+    case 'reveal': S.shownPi = v ? v.me : -1; break;
+    case 'hand': {
+      const id = num(ds.id);
+      if (req && req.t === 'play') {
+        if (!req.ids.includes(id)) { const c = (v.p[v.me].h || []).find(x => x[0] === id); if (c) S.sheet = { kind: 'hand', id, k: c[1] }; break; }
+        if (S.sel.includes(id)) S.sel = S.sel.filter(x => x !== id);
+        else { if (S.sel.length >= req.n) S.sel.shift(); S.sel.push(id); }
+      } else { const c = (v.p[v.me].h || []).find(x => x[0] === id); if (c) S.sheet = { kind: 'hand', id, k: c[1] }; }
+      break;
+    }
+    case 'tile': S.sheet = { kind: 'tile', id: num(ds.id), k: ds.k, p: Number(ds.p), d: ds.d, pr: ds.pr === '1' }; break;
+    case 'pilecard': case 'peekcard': { const c = findViewCard(v, num(ds.id)); if (c) S.sheet = { kind: 'card', id: c[0], k: c[1] }; break; }
+    case 'attyinfo': S.sheet = { kind: 'atty', p: Number(ds.p) }; break;
+    case 'disc': S.sheet = { kind: 'disc', p: Number(ds.p) }; break;
+    case 'log': S.sheet = { kind: 'log' }; break;
+    case 'gamemenu': S.sheet = { kind: 'menu' }; break;
+    case 'close': S.sheet = null; break;
+    case 'concede': concede(); break;
+    case 'playrule': respond({ a: 'rule', id: num(ds.id) }); return;
+    case 'playact': respond({ a: 'act', id: num(ds.id) }); return;
+    case 'useatty': respond({ a: 'atty' }); return;
+    case 'amnesty': respond({ a: 'amnesty' }); return;
+    case 'toplay':
+      if (v && v.ok === false && !S.confirmLose) { S.confirmLose = true; toast('You have no legal play. Going to the Play Phase now loses the game.'); break; }
+      respond({ a: 'play' }); return;
+    case 'makeplay': if (req && S.sel.length === req.n) respond({ ids: S.sel.slice() }); return;
+    case 'pk': {
+      if (!req || req.t !== 'pick') break;
+      const id = num(ds.id);
+      if (S.pk.includes(id)) S.pk = S.pk.filter(x => x !== id);
+      else { if (S.pk.length >= req.max) S.pk.shift(); S.pk.push(id); }
+      break;
+    }
+    case 'pkok': if (req && req.t === 'pick') respond({ ids: S.pk.slice() }); return;
+    case 'yn': respond({ v: ds.v === '1' }); return;
+    case 'infook': respond({ ok: 1 }); return;
+    case 'peek': S.peek = true; break;
+    case 'unpeek': S.peek = false; break;
+    case 'rematch':
+      if (S.mode === 'host') { if (NET.guestCfg) { startOnline(); return; } }
+      else { startLocal(S.lastLocal || 'ai'); return; }
+      break;
+  }
+  render();
+});
+function findViewCard(v, id) {
+  if (!v) return null;
+  for (const c of v.pile) if (c[0] === id) return c;
+  for (const p of v.p) for (const c of p.dt) if (c[0] === id) return c;
+  return null;
+}
+render();
+initRoom();

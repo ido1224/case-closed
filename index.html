@@ -1,0 +1,1538 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Case Closed: a two-player card game of courtroom Rules.">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+<title>Case Closed</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,500&family=IBM+Plex+Sans+Condensed:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: a single courtroom table — opponent's bench on top, the green-leather bench in the middle, your hand docked at the bottom. */
+:root{
+  --wood:#17110d; --wood2:#221912; --wood3:#2e2219;
+  --felt:#183229; --felt2:#1f3f34;
+  --brass:#c8a04a; --brass-dim:#8a7039;
+  --parch:#f1e6cc; --parch2:#e4d5b2; --ink:#241b14; --ink-soft:#5b4c3c;
+  --red:#a3302a; --rule:#22746f; --split:#6a4b9c; --act:#b8721c;
+  --fg:#efe3c8; --muted:#a8977c; --good:#7fb36a; --bad:#d4625a;
+  --f-display:"Bodoni Moda", "Didot", Georgia, serif;
+  --f-ui:"IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+html,body{height:100%}
+body{background:var(--wood);color:var(--fg);font-family:var(--f-ui);font-size:15px;line-height:1.35;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+#app{max-width:760px;margin:0 auto;min-height:100%;padding-left:max(12px, env(safe-area-inset-left, 0px));padding-right:max(12px, env(safe-area-inset-right, 0px))}
+h1,h2,h3{font-family:var(--f-display);font-weight:700;text-wrap:balance;margin:0}
+.eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--brass)}
+.muted{color:var(--muted)}
+.btn{border:1px solid var(--brass-dim);background:var(--wood3);border-radius:8px;padding:10px 14px;font-weight:600;letter-spacing:.02em}
+.btn:hover{border-color:var(--brass)}
+.btn.primary{background:var(--brass);color:var(--ink);border-color:var(--brass)}
+.btn.ghost{background:transparent}
+.btn.danger{border-color:var(--bad);color:var(--bad);background:transparent}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.sm{padding:6px 10px;font-size:13px}
+input[type=text],select{background:var(--wood2);border:1px solid var(--brass-dim);border-radius:8px;color:var(--fg);padding:10px 12px;font:inherit;width:100%}
+
+/* ---- menu ---- */
+.menu{padding-block:28px 40px;display:flex;flex-direction:column;gap:22px}
+.crest{display:flex;flex-direction:column;align-items:flex-start;gap:6px;border-bottom:1px solid var(--brass-dim);padding-bottom:20px}
+.crest h1{font-size:clamp(44px,12vw,76px);letter-spacing:.06em;line-height:.95}
+.crest h1 em{font-style:italic;font-weight:500;color:var(--brass)}
+.crest p{margin:0;color:var(--muted);max-width:46ch}
+.panel{background:var(--wood2);border:1px solid #3a2c20;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.panel h2{font-size:22px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row > *{min-width:0}
+.grow{flex:1}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.mode{text-align:left;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.mode:hover{border-color:var(--brass)}
+.mode b{font-family:var(--f-display);font-size:20px}
+.mode span{color:var(--muted);font-size:13px}
+.brief-sum{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.tables{display:flex;flex-direction:column;gap:8px}
+.table-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--wood3);border-radius:8px;padding:10px 12px}
+.note{font-size:13px;color:var(--muted);border-left:2px solid var(--brass-dim);padding-left:10px}
+
+/* ---- brief / deck builder ---- */
+.page{padding-block:20px 60px;display:flex;flex-direction:column;gap:18px}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.attys{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.atty{text-align:left;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px}
+.atty b{font-family:var(--f-display);font-size:16px}
+.atty i{font-size:12px;color:var(--brass)}
+.atty span{font-size:12px;color:var(--muted)}
+.atty.on,.preset.on{border-color:var(--brass);box-shadow:0 0 0 1px var(--brass) inset;background:#3a2b1d}
+.presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+.preset{text-align:left;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px}
+.preset b{font-size:15px}.preset span{font-size:12px;color:var(--muted)}
+.preset:disabled{opacity:.4}
+.builder{display:flex;flex-direction:column;gap:6px}
+.bld-row{display:grid;grid-template-columns:6px 1fr auto;gap:10px;align-items:center;background:var(--wood2);border-radius:8px;padding:6px 8px}
+.bld-row .stripe{align-self:stretch;border-radius:3px}
+.bld-row .nm{font-weight:600}
+.bld-row .tx{font-size:12px;color:var(--muted)}
+.stepper{display:flex;align-items:center;gap:6px;font-family:var(--f-mono)}
+.stepper button{width:32px;height:32px;border-radius:6px;border:1px solid var(--brass-dim);background:var(--wood3)}
+.stepper b{min-width:18px;text-align:center}
+.valid{position:sticky;bottom:0;background:var(--wood);border-top:1px solid var(--brass-dim);padding:10px 0;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.errs{color:var(--bad);font-size:13px}
+.oks{color:var(--good);font-size:13px}
+
+/* ---- game table ---- */
+.game{height:calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:6px;padding-block:6px}
+.seat{display:flex;align-items:center;gap:8px;font-size:13px}
+.seat .who{flex:1;min-width:0;display:flex;flex-direction:column}
+.seat .who b{font-family:var(--f-display);font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seat .who span{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seat.turn .who b::before{content:"● ";color:var(--brass);font-size:12px;vertical-align:middle}
+.stat{display:flex;flex-direction:column;align-items:center;background:var(--wood2);border:1px solid #3a2c20;border-radius:6px;padding:3px 8px;min-width:46px}
+.stat b{font-family:var(--f-mono);font-size:15px;font-variant-numeric:tabular-nums}
+.stat i{font-style:normal;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.stat.low b{color:var(--brass)}
+.icon-btn{border:1px solid #3a2c20;background:var(--wood2);border-radius:6px;padding:6px 9px;font-size:13px}
+.zones{display:flex;gap:6px;min-height:58px}
+.zone{display:flex;gap:5px;align-items:stretch;flex-wrap:wrap;min-width:0}
+.zone.rules{flex:1}
+.zone .empty{font-size:11px;color:#6d5d48;border:1px dashed #4a3828;border-radius:6px;padding:6px 8px;display:flex;align-items:center}
+.tile{width:84px;min-height:54px;border-radius:6px;background:var(--parch);color:var(--ink);text-align:left;padding:4px 6px 4px 9px;position:relative;border:0;display:flex;flex-direction:column;justify-content:space-between;font-size:11px;line-height:1.15;overflow:hidden}
+.tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--stripe,var(--rule))}
+.tile b{font-weight:600}
+.tile .meta{display:flex;justify-content:space-between;align-items:center;gap:4px;font-family:var(--f-mono);font-size:10px;color:var(--ink-soft)}
+.tile .dur{background:var(--ink);color:var(--parch);border-radius:4px;padding:0 4px}
+.tile .dur.hot{background:var(--red)}
+.tile.prot{box-shadow:0 0 0 2px var(--brass)}
+.tile.t-action,.tile.t-split{--stripe:var(--act)}
+.tile.t-split{--stripe:var(--split)}
+.tile.opp{opacity:.96}
+.bench{flex:1;min-height:150px;background:radial-gradient(120% 90% at 50% 40%,var(--felt2),var(--felt));border:1px solid var(--brass-dim);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px;box-shadow:inset 0 0 40px rgba(0,0,0,.45)}
+.turnline{display:flex;justify-content:space-between;gap:8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--brass)}
+.benchrow{flex:1;display:flex;gap:12px;align-items:center;min-height:0}
+.pile{position:relative;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px}
+.pile .count{font-family:var(--f-mono);font-size:11px;color:var(--muted)}
+.law{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.law .lbl{font-family:var(--f-display);font-style:italic;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{background:rgba(241,230,204,.12);border:1px solid rgba(241,230,204,.3);border-radius:999px;padding:3px 9px;font-size:13px;font-weight:600}
+.chip.off{text-decoration:line-through;opacity:.5}
+.chip.free{border-style:dashed;font-weight:400;color:var(--muted)}
+.chip.mod{border-color:var(--brass);color:var(--brass)}
+.lastlog{font-size:12.5px;color:#cfe0d6;border-top:1px solid rgba(200,160,74,.25);padding-top:6px;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;padding-left:0;display:flex;flex-direction:column;gap:1px}
+.lastlog span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lastlog span:last-child{color:var(--fg)}
+.hand{display:flex;gap:6px;overflow-x:auto;padding:6px 2px 4px;min-height:118px;scrollbar-width:thin}
+.bar{display:flex;gap:8px;align-items:center;min-height:48px;padding-bottom:2px}
+.bar .msg{flex:1;min-width:0;font-size:13px;color:var(--muted)}
+.bar .msg b{color:var(--fg)}
+
+/* ---- cards ---- */
+.card{flex:none;width:72px;height:102px;border-radius:7px;background:var(--parch);color:var(--ink);border:1px solid #c9b58b;position:relative;padding:0;display:flex;flex-direction:column;overflow:hidden;text-align:left;box-shadow:0 2px 0 rgba(0,0,0,.35);transition:transform .12s ease, box-shadow .12s ease}
+.card.red{color:var(--red)}
+.card .pip{position:absolute;font-family:var(--f-display);font-weight:700;font-size:20px;line-height:1;display:flex;flex-direction:column;align-items:center}
+.card .pip i{font-style:normal;font-size:13px}
+.card .tl{top:5px;left:6px}.card .br{bottom:5px;right:6px;transform:rotate(180deg)}
+.card .mid{margin:auto;font-size:30px}
+.card .band{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--parch);padding:3px 6px;font-weight:600;display:flex;justify-content:space-between}
+.card.t-rule .band{background:var(--rule)}
+.card.t-split .band{background:var(--split)}
+.card.t-action .band{background:var(--act)}
+.card .nm{font-size:11.5px;font-weight:600;padding:4px 6px 0;line-height:1.15;color:var(--ink)}
+.card .face{position:absolute;bottom:4px;right:6px;font-family:var(--f-display);font-weight:700;font-size:18px}
+.card .face.red{color:var(--red)}
+.card .sub{position:absolute;bottom:5px;left:6px;font-family:var(--f-mono);font-size:10px;color:var(--ink-soft)}
+.card.sel{transform:translateY(-8px);box-shadow:0 0 0 3px var(--brass),0 6px 10px rgba(0,0,0,.4)}
+.card.dim{opacity:.38}
+.card.fit::after{content:"";position:absolute;left:8px;right:8px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--brass)}
+.card.can{box-shadow:0 0 0 2px rgba(200,160,74,.55),0 2px 0 rgba(0,0,0,.35)}
+.card.big{width:150px;height:212px}
+.card.big .pip{font-size:36px}.card.big .pip i{font-size:22px}.card.big .mid{font-size:64px}
+.card.big .nm{font-size:17px;padding:8px 10px 0;font-family:var(--f-display)}
+.card.big .band{font-size:11px;padding:5px 10px}
+.card.big .face{font-size:30px;bottom:8px;right:10px}
+.card.big .sub{font-size:12px;bottom:10px;left:10px}
+.card.back{background:repeating-linear-gradient(45deg,#3a2b1d 0 6px,#33261a 6px 12px);border-color:var(--brass-dim)}
+.card.unk{align-items:center;justify-content:center}
+
+/* ---- overlays ---- */
+.scrim{position:fixed;inset:0;background:rgba(10,7,5,.72);display:flex;align-items:flex-end;justify-content:center;z-index:20;padding:0 max(12px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(12px, env(safe-area-inset-left, 0px))}
+.sheet{width:100%;max-width:640px;max-height:86dvh;overflow:auto;background:var(--wood2);border:1px solid var(--brass-dim);border-bottom:0;border-radius:16px 16px 0 0;padding:16px;display:flex;flex-direction:column;gap:12px}
+.sheet h3{font-size:20px}
+.sheet .detail{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.sheet .detail .txt{flex:1;min-width:180px;display:flex;flex-direction:column;gap:8px}
+.tags{display:flex;gap:5px;flex-wrap:wrap}
+.tag{font-size:10px;letter-spacing:.12em;text-transform:uppercase;border:1px solid var(--brass-dim);color:var(--brass);border-radius:4px;padding:2px 6px}
+.quote{font-family:var(--f-display);font-style:italic;font-size:16px;line-height:1.45}
+.grid{display:flex;flex-wrap:wrap;gap:8px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.block{font-size:13px;color:var(--bad)}
+.cover{position:fixed;inset:0;background:var(--wood);z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center}
+.cover h2{font-size:34px}
+.verdict{position:fixed;inset:0;background:rgba(10,7,5,.86);z-index:25;display:flex;align-items:center;justify-content:center;padding:24px}
+.verdict .card-v{background:var(--parch);color:var(--ink);border-radius:14px;padding:28px 24px;max-width:420px;width:100%;display:flex;flex-direction:column;gap:14px;text-align:center;border:3px double var(--brass-dim)}
+.verdict h2{font-size:40px;letter-spacing:.05em}
+.verdict p{margin:0}
+.verdict .btn{background:var(--ink);color:var(--parch);border-color:var(--ink)}
+.verdict .btn.primary{background:var(--red);border-color:var(--red);color:var(--parch)}
+.logbox{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.logbox .turnhd{color:var(--brass);margin-top:6px;font-weight:600}
+.rules-doc{display:flex;flex-direction:column;gap:14px;max-width:65ch}
+.rules-doc h3{font-size:20px;color:var(--brass)}
+.rules-doc p,.rules-doc li{color:#e2d6bb}
+.rules-doc ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.toast{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top, 0px));transform:translateX(-50%);background:var(--brass);color:var(--ink);padding:8px 14px;border-radius:8px;font-weight:600;z-index:40;max-width:90vw}
+@media (max-width:420px){
+  .card{width:62px;height:90px}.card .nm{font-size:10.5px}.card .mid{font-size:26px}
+  .tile{width:74px}
+  .hand{min-height:104px}
+}
+@media (prefers-reduced-motion:reduce){.card{transition:none}}
+</style>
+</head><body>
+<div id="app"></div>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// ===== CASE CLOSED — rules engine (no DOM) =====
+const SUITS = ['S', 'H', 'C', 'D'];
+const SYM = { S: '♠', H: '♥', C: '♣', D: '♦' };
+const SNAME = { S: 'Spades', H: 'Hearts', C: 'Clubs', D: 'Diamonds' };
+const D = {};
+function R(k, n, d, tags, tx) { D[k] = { k, n, t: 'rule', d, tags, tx }; }
+function SP(k, n, v, s, tags, tx) { D[k] = { k, n, t: 'split', f: [v, s], tags, tx, ling: false }; }
+function AC(k, n, ling, tags, tx) { D[k] = { k, n, t: 'action', ling, tags, tx }; }
+
+R('minstd', 'Minimum Standard', 4, ['RESTRICTION', 'VALUE'], 'Both players must play a card of value 5 or above as their legal play.');
+R('summ', 'Summary Dismissal', 4, ['RESTRICTION', 'VALUE'], 'Both players must play a card of value 4 or below as their legal play.');
+R('extreme', 'Extreme Prejudice', 2, ['RESTRICTION', 'VALUE'], 'Both players must play a card of value 6 or above as their legal play.');
+R('even', 'Even Verdict', 4, ['RESTRICTION', 'VALUE'], 'Both players may only play cards with even values (2, 4, 6, 8) as their legal play.');
+R('odd', 'Odd Dissent', 4, ['RESTRICTION', 'VALUE'], 'Both players may only play cards with odd values (1, 3, 5, 7) as their legal play.');
+for (const s of SUITS) R('mts' + s, 'Motion to Strike: ' + SNAME[s], 0, ['RESTRICTION', 'SUIT'], `Both players cannot use ${SNAME[s]} as their legal play.`);
+for (const s of SUITS) R('ej' + s, 'Exclusive Jurisdiction: ' + SNAME[s], 3, ['RESTRICTION', 'SUIT'], `Both players may only use ${SNAME[s]} as their legal play. You may only have 1 Exclusive Jurisdiction in play: playing one removes any other EJ in your own Rule Zone.`);
+R('bop', 'Burden of Proof', 3, ['RESTRICTION', 'QUANTITY'], 'Both players must play exactly 2 Normal cards as their legal play.');
+R('disrep', 'Disproportionate Representation', 0, ['RESTRICTION', 'QUANTITY'], 'Any player whose hand contains more cards than their opponent’s must play 2 Normal cards as their legal play.');
+R('stay', 'Stay of Proceedings', 0, [], 'Each separate draw effect a player resolves draws 1 fewer card (minimum 1). Hand-floor draws and Closing draws are separate effects.');
+R('opendisc', 'Open Discovery', 0, [], 'Both players’ hand floor is raised by 2 during their End Phase. This stacks with Closing draws.');
+R('opensess', 'Open Session', 0, [], 'After completing their required legal play, each player may discard 1 card from their hand.');
+R('rtc', 'Right to Counsel', 4, [], 'Once per turn, at the start of a player’s Main Phase, that player draws 1 card from their deck.');
+R('expert', 'Expert Witness', 0, [], 'Once per turn, when a player plays a Rule card, that player may draw 1 card.');
+R('amnesty', 'Amnesty', 3, [], 'Both players may discard 1 card to ignore all active Suit Rule cards for their legal play this turn.');
+R('goodb', 'Good Behaviour', 0, ['CLOSING'], 'When a player’s legal play includes at least 1 Normal card of value 4 or below, that player draws 2 additional cards during their End Phase.');
+R('compel', 'Compelling Evidence', 0, [], 'Once per turn, when a player’s legal play includes at least 1 Normal card of value 5 or above, that player may draw 1 card and return to Main Phase.');
+
+SP('sobj', 'Sustained Objection', 3, 'C', [], 'Ignore one active Rule card of your choice for your legal play this turn.');
+SP('rfc', 'Request for Continuance', 2, 'H', [], 'Draw 2 cards.');
+SP('recusal', 'Voluntary Recusal', 5, 'S', [], 'Remove one of your own active Rule cards, then draw 3 cards.');
+SP('expedite', 'Expedited Hearing', 4, 'D', ['CLOSING'], 'During your End Phase this turn, draw 2 additional cards.');
+SP('charref', 'Character Reference', 6, 'H', [], 'Discard 1 card, then retrieve one Rule card from your own discard pile and return it to your hand.');
+SP('procimm', 'Procedural Immunity', 1, 'C', [], 'Ignore all active Value Rule cards for your legal play this turn. Suit and Quantity Rules still apply.');
+SP('conddis', 'Conditional Discharge', 7, 'D', [], 'If you have fewer active Rule cards than your opponent, draw 3 cards. Otherwise draw 1 card.');
+SP('mitig', 'Mitigating Circumstances', 3, 'H', [], 'Your legal play this turn requires only 1 Normal card regardless of any active Quantity Rule cards.');
+SP('discretion', 'Counsel’s Discretion', 6, 'C', [], 'If you have 2 or fewer active Rule cards in your zone, draw 3 cards.');
+SP('plea', 'Plea Bargain', 2, 'D', [], 'Remove up to 3 of your own active Rule cards, then draw 2 cards for each Rule removed. During your End Phase, before you draw, put cards from your hand on the bottom of your deck until your hand equals the hand floor.');
+SP('overruled', 'Overruled', 4, 'S', ['REBUTTAL'], 'Remove one of your opponent’s active Rule cards with a duration counter of 2 or less. Cannot target Permanent Rules.');
+SP('cease', 'Cease and Desist', 5, 'C', ['REBUTTAL'], 'Remove one lingering Action card active in your opponent’s Action Zone. That card goes to their discard pile.');
+SP('material', 'Material Evidence', 5, 'H', [], 'Remove one of your own active Rule cards, then look at the top 3 cards of the shared play pile and return 1 to your hand.');
+SP('diligence', 'Due Diligence', 4, 'C', [], 'Look at the top 5 cards of your deck. You may add 1 to your hand, then place the rest at the bottom.');
+
+AC('contempt', 'Contempt of Court', false, ['REBUTTAL'], 'Discard 1 card, then remove one of your opponent’s active Rule cards of your choice.');
+AC('mistrial', 'Mistrial', false, ['REBUTTAL'], 'Both players choose and remove one of their own active Rule cards. Players with no active Rules are unaffected.');
+AC('venue', 'Change of Venue', false, ['REBUTTAL'], 'Move one of your opponent’s active Rule cards into your own Rule Zone. If this exceeds your cap, choose one of your own Rules to discard.');
+AC('gag', 'Gag Order', true, [], 'Discard 1 card, then until your next Start Phase your opponent cannot play Rule cards during their Main Phase.');
+AC('appeal', 'Appeal', false, [], 'Discard 2 cards, then retrieve up to 2 Rule cards from your own discard pile and return them to your hand.');
+AC('retrial', 'Retrial', false, [], 'Discard 1 card, then place up to 4 Rule or Action cards from your own discard pile on the bottom of your deck.');
+AC('injunct', 'Temporary Injunction', false, ['REBUTTAL'], 'Discard 1 card. Your opponent discards 2 cards of their choice.');
+AC('dj', 'Double Jeopardy', false, [], 'Discard 1 card. After you make your legal play, discard your Action Zone and return to your Main Phase, then make another legal play.');
+AC('sealed', 'Sealed Verdict', true, [], 'Remove one of your own active Rule cards, then until your next Start Phase each time your opponent plays a Rule card they must discard 1 card.');
+AC('sruling', 'Sustained Ruling', true, [], 'Declare one of your active Rule cards. It is unaffected by Rebuttal Actions until your next Start Phase. It still expires normally.');
+AC('subpoena', 'Subpoena', false, ['REBUTTAL'], 'Discard 1 card, then look at your opponent’s hand and choose 1 card for them to discard.');
+AC('fulldisc', 'Full Disclosure', false, [], 'Put your entire hand on the bottom of your deck, then draw the same number of cards.');
+
+for (let v = 1; v <= 8; v++) for (const s of SUITS) D['n' + v + s] = { k: 'n' + v + s, n: v + SYM[s], t: 'normal', f: [v, s], tags: [] };
+
+const NONNORMAL = Object.keys(D).filter(k => D[k].t !== 'normal');
+
+const ATT = {
+  marcus: { n: 'Marcus Vega', ep: 'The Counter-Puncher', tx: 'Once per opponent’s turn, after they play a Rule or Action card, if your Action Zone is empty you may discard 1 card to play a Rebuttal Action from your hand. It clears at the end of that turn.' },
+  elaine: { n: 'Elaine Hargrove', ep: 'The Prosecutor', tx: 'All your Rule cards with a Duration counter gain +1 to their Duration when played.' },
+  owen: { n: 'Owen Calloway', ep: 'The Defensive', tx: 'Once per game during your Main Phase, remove all active Rule cards from both Rule Zones.' },
+  adrienne: { n: 'Adrienne Kwon', ep: 'The Tactician', tx: 'Your hand floor is 7 instead of 6.' },
+  sebastian: { n: 'Sebastian Voss', ep: 'The Dealmaker', tx: 'Once per turn during your Main Phase, take 1 random card from your opponent’s hand, then give them 1 card of your choice from your hand.' },
+  nadia: { n: 'Nadia Osei', ep: 'The Enforcer', tx: 'Once per turn when you make a legal play, you may discard 1 Normal card to force your opponent to discard 1 Normal card. If they have none, they reveal their hand.' },
+  eleanor: { n: 'Eleanor Fairfax', ep: 'The Scholar', tx: 'Once per turn, when you discard a card from your hand for any reason, draw 1 card.' },
+  calvin: { n: 'Calvin Tran', ep: 'The Veteran', tx: 'You cannot include Rule cards in your deck. You may play up to 2 Action cards per Main Phase; your Action Zone holds two cards.' },
+  vera: { n: 'Vera Malone', ep: 'The Overachiever', tx: 'Once per turn during your Main Phase, you may remove 1 of your active Rule cards, then add 1 card from your opponent’s discard pile to your hand.' },
+  solomon: { n: 'Solomon Achebe', ep: 'The Diviner', tx: 'Once per turn when you would draw a card, you may instead look at the top 3 cards of your deck, add 1 to your hand, and put the rest on the bottom.' },
+};
+
+const PRESETS = {
+  balanced: { n: 'Balanced Brief', d: 'Restrictions plus a steady draw engine. 48 cards.', c: { minstd: 1, summ: 1, even: 1, ejH: 1, bop: 1, rtc: 1, goodb: 1, compel: 1, rfc: 2, sobj: 1, procimm: 1, mitig: 1, overruled: 1, contempt: 1, dj: 1 } },
+  lockdown: { n: 'Lockdown', d: 'Stack Restrictions and starve the other side of legal plays. 52 cards.', c: { minstd: 1, summ: 1, extreme: 1, even: 1, odd: 1, ejS: 1, ejD: 1, mtsH: 1, mtsC: 1, bop: 2, disrep: 1, sobj: 2, procimm: 2, mitig: 1, injunct: 1, subpoena: 1, gag: 1 } },
+  speed: { n: 'Fast Docket', d: 'Lean deck that draws hard to empty itself first. 45 cards.', c: { rtc: 1, expert: 1, goodb: 1, compel: 1, opendisc: 1, rfc: 2, discretion: 1, expedite: 1, procimm: 1, sobj: 1, dj: 1, fulldisc: 1 } },
+  veteran: { n: 'Veteran’s Kit', d: 'No Rules at all, built for Calvin Tran. 52 cards.', c: { rfc: 3, discretion: 3, conddis: 2, expedite: 2, sobj: 1, procimm: 2, mitig: 1, overruled: 2, contempt: 2, dj: 2 } },
+};
+
+function deckCheck(atty, counts) {
+  let nn = 0; const errs = [];
+  for (const k in counts) {
+    const n = counts[k] | 0; if (!n) continue;
+    if (!D[k] || D[k].t === 'normal') { errs.push('Unknown card'); continue; }
+    if (n > 3) errs.push(`${D[k].n}: at most 3 copies`);
+    if (atty === 'calvin' && D[k].t === 'rule') errs.push(`Calvin Tran cannot use Rule cards (${D[k].n})`);
+    nn += n;
+  }
+  if (nn < 8) errs.push(`Add ${8 - nn} more non-Normal card${8 - nn === 1 ? '' : 's'} (minimum 8)`);
+  if (nn > 28) errs.push(`Remove ${nn - 28} non-Normal card${nn - 28 === 1 ? '' : 's'} (maximum 28)`);
+  return { nn, size: 32 + nn, errs };
+}
+
+// ---------- state ----------
+let G = null;
+const ABORT = { abort: true };
+const HOOK = { change() {}, delay: 650 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function makePlayer(i, nm, atty, counts, ctrl) {
+  const deck = [];
+  for (let v = 1; v <= 8; v++) for (const s of SUITS) deck.push({ id: G.nextId++, k: 'n' + v + s });
+  for (const k in counts) for (let j = 0; j < (counts[k] | 0); j++) deck.push({ id: G.nextId++, k });
+  return { i, nm, atty, ctrl, deck: shuffle(deck), hand: [], rules: [], acts: [], disc: [], used: {}, owenUsed: false };
+}
+
+function newGame(cfg) { // cfg: {players:[{nm,atty,counts,ctrl},..], first}
+  G = { players: [], cur: 0, turnNo: 0, phase: 'setup', tf: freshTF(), pile: [], log: [], over: false, winner: -1, reason: '', pending: null, seq: 0, nextId: 1 };
+  G.players = cfg.players.map((p, i) => makePlayer(i, p.nm, p.atty, p.counts, p.ctrl));
+  G.cur = cfg.first != null ? cfg.first : (Math.random() < 0.5 ? 0 : 1);
+  G.first = G.cur;
+  return G;
+}
+function freshTF() { return { rulesMain: 0, actsMain: 0, ignIds: [], ignValue: false, ignSuit: false, single: false, dj: false, gb: false, closing: false, plea: false }; }
+
+const opp = p => G.players[1 - p.i];
+const isN = c => { const t = D[c.k].t; return t === 'normal' || t === 'split'; };
+const fv = c => D[c.k].f[0];
+const fs = c => D[c.k].f[1];
+const cv = c => [c.id, c.k];
+const rv = r => [r.c.id, r.c.k, r.d == null ? -1 : r.d, r.prot ? 1 : 0, r.o];
+function cn(c) { const d = D[c.k]; return d.t === 'split' ? `${d.n} (${d.f[0]}${SYM[d.f[1]]})` : d.n; }
+function L(t) { G.log.push(t); if (G.log.length > 300) G.log.shift(); }
+const allRules = () => G.players[0].rules.concat(G.players[1].rules);
+const ruleActive = k => allRules().some(r => r.c.k === k);
+const notUsed = (p, k) => p.used[k] !== G.turnNo;
+const markUsed = (p, k) => { p.used[k] = G.turnNo; };
+const isT1 = () => G.turnNo === 1;
+const actCap = p => p.atty === 'calvin' ? 2 : 1;
+
+function ruleBlocks(k, v, s) {
+  switch (k) {
+    case 'minstd': return v < 5; case 'summ': return v > 4; case 'extreme': return v < 6;
+    case 'even': return v % 2 === 1; case 'odd': return v % 2 === 0;
+  }
+  if (k.startsWith('mts')) return s === k[3];
+  if (k.startsWith('ej')) return s !== k[2];
+  return false;
+}
+function ruleIgnored(r, ig) {
+  if (ig.ids.includes(r.c.id)) return true;
+  const tg = D[r.c.k].tags;
+  return (ig.value && tg.includes('VALUE')) || (ig.suit && tg.includes('SUIT'));
+}
+function fits(c, rules, ig) { if (!isN(c)) return false; const v = fv(c), s = fs(c); return rules.every(r => ruleIgnored(r, ig) || !ruleBlocks(r.c.k, v, s)); }
+function curIg(p) { return G.cur === p.i ? { ids: G.tf.ignIds, value: G.tf.ignValue, suit: G.tf.ignSuit, single: G.tf.single } : { ids: [], value: false, suit: false, single: false }; }
+function qtyNeed(p, rules, ig, handLen) {
+  if (ig.single) return 1;
+  let q = 1;
+  for (const r of rules) {
+    if (ruleIgnored(r, ig)) continue;
+    if (r.c.k === 'bop') q = 2;
+    if (r.c.k === 'disrep' && handLen > opp(p).hand.length) q = 2;
+  }
+  return q;
+}
+function legalInfo(p, o = {}) {
+  const rules = o.rules || allRules(), ig = o.ig || curIg(p), hand = o.hand || p.hand;
+  const cards = hand.filter(c => fits(c, rules, ig));
+  const n = qtyNeed(p, rules, ig, hand.length);
+  return { cards, n, ok: cards.length >= n };
+}
+
+// ---------- asking ----------
+async function ask(pi, req) {
+  const g0 = G;
+  for (let tries = 0; ; tries++) {
+    if (G !== g0 || G.over) throw ABORT;
+    const p = G.players[pi];
+    req.seq = ++G.seq;
+    let resp;
+    if (p.ctrl === 'ai') {
+      if (HOOK.delay) await sleep(req.t === 'main' || req.t === 'play' ? HOOK.delay : Math.round(HOOK.delay * 0.5));
+      if (G !== g0 || G.over) throw ABORT;
+      resp = aiDecide(p, req);
+    } else {
+      const g = G;
+      resp = await new Promise((res, rej) => { g.pending = { pi, req, res, rej }; HOOK.change(); });
+      if (G !== g || G.over) throw ABORT;
+      G.pending = null;
+    }
+    if (validResp(req, resp)) { HOOK.change(); return resp; }
+    if (tries > 30) throw new Error('Too many invalid answers');
+  }
+}
+function validResp(req, r) {
+  if (!r || typeof r !== 'object') return false;
+  switch (req.t) {
+    case 'main':
+      if (r.a === 'play' || (r.a === 'atty' && req.atty) || (r.a === 'amnesty' && req.amnesty)) return true;
+      if (r.a === 'rule') return req.rules.includes(r.id);
+      if (r.a === 'act') return req.acts.includes(r.id);
+      return false;
+    case 'play': case 'pick': {
+      if (!Array.isArray(r.ids)) return false;
+      const set = new Set(r.ids);
+      if (set.size !== r.ids.length) return false;
+      const allowed = req.t === 'play' ? req.ids : req.cards.map(x => x[0]);
+      if (!r.ids.every(id => allowed.includes(id))) return false;
+      return req.t === 'play' ? r.ids.length === req.n : (r.ids.length >= req.min && r.ids.length <= req.max);
+    }
+    case 'yn': return typeof r.v === 'boolean';
+    case 'info': return true;
+  }
+  return false;
+}
+async function pickCards(p, list, min, max, why, title, mapper = cv) {
+  min = Math.min(min, list.length); max = Math.min(max, list.length);
+  if (max <= 0) return [];
+  const r = await ask(p.i, { t: 'pick', why, title, cards: list.map(mapper), min, max });
+  return r.ids.map(id => list.find(x => (x.c ? x.c.id : x.id) === id));
+}
+async function yesNo(p, why, title, yes = 'Yes', no = 'No') { return (await ask(p.i, { t: 'yn', why, title, yes, no })).v; }
+
+// ---------- primitives ----------
+function reduceN(n) { return (n > 1 && ruleActive('stay')) ? Math.max(1, n - 1) : n; }
+async function drawN(p, n, noReduce) {
+  if (!noReduce) n = reduceN(n);
+  let got = 0;
+  for (let i = 0; i < n; i++) {
+    if (!p.deck.length) break;
+    if (p.atty === 'solomon' && p.deck.length > 1 && notUsed(p, 'solomon')) {
+      markUsed(p, 'solomon');
+      if (await yesNo(p, 'solomon', 'Solomon Achebe: look at the top 3 cards of your deck and keep 1, instead of drawing blind?', 'Look at 3', 'Just draw')) {
+        const top = p.deck.splice(0, 3);
+        const [keep] = await pickCards(p, top, 1, 1, 'keep', 'Keep 1 card. The others go to the bottom of your deck.');
+        p.hand.push(keep); top.filter(c => c !== keep).forEach(c => p.deck.push(c));
+        got++; continue;
+      }
+    }
+    p.hand.push(p.deck.shift()); got++;
+  }
+  if (got) L(`${p.nm} draws ${got} card${got > 1 ? 's' : ''}.`);
+  return got;
+}
+async function discardCards(p, cards, forced) {
+  if (!cards.length) return;
+  for (const c of cards) { p.hand.splice(p.hand.indexOf(c), 1); p.disc.push(c); }
+  L(`${p.nm} discards ${cards.map(cn).join(', ')}${forced ? '' : ''}.`);
+  if (p.atty === 'eleanor' && notUsed(p, 'eleanor')) { markUsed(p, 'eleanor'); L('Eleanor Fairfax draws 1.'); await drawN(p, 1); }
+}
+async function payDiscard(p, n, title, exclude) {
+  const pool = p.hand.filter(c => c !== exclude);
+  if (!n || !pool.length) return;
+  const cards = await pickCards(p, pool, n, n, 'discard', title);
+  await discardCards(p, cards);
+}
+function removeRule(r, why) {
+  const ow = G.players[r.o];
+  const ix = ow.rules.indexOf(r); if (ix < 0) return;
+  ow.rules.splice(ix, 1); ow.disc.push(r.c);
+  L(`${D[r.c.k].n} leaves ${ow.nm}’s Rule Zone${why ? ' (' + why + ')' : ''}.`);
+}
+async function placeRule(p, c, keepDur, dur) {
+  if (c.k.startsWith('ej')) for (const r of p.rules.filter(r => r.c.k.startsWith('ej'))) removeRule(r, 'one Exclusive Jurisdiction only');
+  if (p.rules.length >= 4) {
+    const [r] = await pickCards(p, p.rules, 1, 1, 'replace', `Your Rule Zone is full. Choose a Rule to replace with ${D[c.k].n}.`, rv);
+    removeRule(r, 'replaced');
+  }
+  let d = keepDur ? dur : (D[c.k].d || null);
+  if (!keepDur && d && p.atty === 'elaine') d += 1;
+  p.rules.push({ c, d: d || null, prot: false, o: p.i });
+  if (G.cur === p.i) G.tf.rulesMain++;
+  if (ruleActive('expert') && notUsed(p, 'expert')) { markUsed(p, 'expert'); L('Expert Witness: 1 card.'); await drawN(p, 1); }
+  if (opp(p).acts.some(a => a.c.k === 'sealed') && p.hand.length) { L('Sealed Verdict: a discard is owed.'); await payDiscard(p, 1, 'Sealed Verdict: discard 1 card.'); }
+}
+function lose(p, reason) { G.over = true; G.winner = 1 - p.i; G.reason = reason; L(reason); HOOK.change(); throw ABORT; }
+function win(p, reason) { G.over = true; G.winner = p.i; G.reason = reason; L(reason); HOOK.change(); throw ABORT; }
+
+function abortGame(winner, reason) {
+  if (!G || G.over) return;
+  G.over = true; G.winner = winner; G.reason = reason; L(reason);
+  const pd = G.pending; G.pending = null;
+  if (pd) pd.rej(ABORT);
+  HOOK.change();
+}
+// ---------- legality of Main-phase moves ----------
+function ruleBlock(p, c) {
+  if (D[c.k].t !== 'rule') return 'Not a Rule card';
+  if (opp(p).acts.some(a => a.c.k === 'gag')) return 'Gag Order: you cannot play Rules this turn';
+  if (isT1() && G.tf.rulesMain >= 2) return 'First turn: at most 2 Rules';
+  if (p.rules.some(r => r.c.k === c.k)) return 'You already have this Rule in play';
+  return '';
+}
+function actionPre(p, c, extraCost = 0) {
+  const o = opp(p), k = c.k;
+  const left = p.hand.length - (p.hand.includes(c) ? 1 : 0) - extraCost;
+  const ownRule = p.rules.length > 0;
+  switch (k) {
+    case 'sobj': return allRules().length ? '' : 'No active Rules to ignore';
+    case 'recusal': case 'sealed': case 'sruling': return ownRule ? '' : 'You have no active Rules';
+    case 'material': return !ownRule ? 'You have no active Rules' : (!G.pile.length ? 'The shared pile is empty' : '');
+    case 'charref': return left < 1 ? 'Needs 1 other card to discard' : (!p.disc.some(x => D[x.k].t === 'rule') ? 'No Rule in your discard pile' : '');
+    case 'overruled': return o.rules.some(r => r.d != null && r.d <= 2 && !r.prot) ? '' : 'No opposing Rule with duration 2 or less';
+    case 'cease': return o.acts.some(a => a.ling) ? '' : 'No lingering Action to remove';
+    case 'contempt': return left < 1 ? 'Needs 1 other card to discard' : (o.rules.some(r => !r.prot) ? '' : 'No opposing Rule to remove');
+    case 'venue': return o.rules.some(r => !r.prot && !p.rules.some(x => x.c.k === r.c.k)) ? '' : 'No opposing Rule you can take';
+    case 'mistrial': return allRules().length ? '' : 'No active Rules';
+    case 'gag': case 'injunct': case 'dj': case 'subpoena': case 'retrial': return left < 1 ? 'Needs 1 other card to discard' : '';
+    case 'appeal': return left < 2 ? 'Needs 2 other cards to discard' : (!p.disc.some(x => D[x.k].t === 'rule') ? 'No Rule in your discard pile' : '');
+    case 'diligence': return p.deck.length ? '' : 'Your deck is empty';
+  }
+  return '';
+}
+function actionBlock(p, c) {
+  const t = D[c.k].t;
+  if (t !== 'action' && t !== 'split') return 'Not an Action card';
+  if (isT1()) return 'First turn: no Actions';
+  if (p.acts.length >= actCap(p)) return 'Your Action Zone is full';
+  if (p.atty === 'calvin' && G.tf.actsMain >= 2) return 'Calvin: 2 Actions per Main Phase';
+  return actionPre(p, c);
+}
+function attyOption(p) {
+  if (p.atty === 'owen' && !p.owenUsed && allRules().length) return 'Owen: clear every Rule';
+  if (p.atty === 'sebastian' && notUsed(p, 'seb') && opp(p).hand.length) return 'Sebastian: take a random card';
+  if (p.atty === 'vera' && notUsed(p, 'vera') && p.rules.length && opp(p).disc.length) return 'Vera: raid their discard';
+  return null;
+}
+function amnestyOption(p) { return ruleActive('amnesty') && !G.tf.ignSuit && p.hand.length > 0; }
+
+// ---------- turn structure ----------
+async function runGame() {
+  try {
+    for (const p of G.players) { p.hand.push(...p.deck.splice(0, 6)); }
+    L(`Court is in session. ${G.players[G.cur].nm} opens.`);
+    while (!G.over) {
+      await takeTurn(G.players[G.cur]);
+      G.cur = 1 - G.cur;
+    }
+  } catch (e) {
+    if (e !== ABORT) { console.error(e); L('Engine error: ' + (e && e.message)); G.over = true; G.reason = 'The game stopped because of an error.'; }
+  }
+  HOOK.change();
+}
+async function takeTurn(p) {
+  G.turnNo++; G.tf = freshTF(); G.phase = 'start';
+  L(`— Turn ${G.turnNo}: ${p.nm} —`);
+  for (const r of allRules().slice()) {
+    if (r.d == null) continue;
+    r.d -= 1;
+    if (r.d <= 0) removeRule(r, 'expired');
+  }
+  for (const a of p.acts.filter(a => a.ling)) {
+    p.acts.splice(p.acts.indexOf(a), 1); p.disc.push(a.c);
+    if (a.c.k === 'sruling') p.rules.forEach(r => r.prot = false);
+    L(`${D[a.c.k].n} lapses.`);
+  }
+  HOOK.change();
+  let bonus = false;
+  do {
+    await mainPhase(p, bonus);
+    bonus = await playPhase(p);
+  } while (bonus);
+  G.phase = 'end';
+  if (!p.deck.length) win(p, `${p.nm}’s deck is empty at the End Phase. Case closed: ${p.nm} wins by Deck-Out.`);
+  const floor = 6 + (p.atty === 'adrienne' ? 1 : 0) + (ruleActive('opendisc') ? 2 : 0);
+  if (G.tf.plea && p.hand.length > floor) {
+    const n = p.hand.length - floor;
+    const cards = await pickCards(p, p.hand, n, n, 'bottom', `Plea Bargain: put ${n} card${n > 1 ? 's' : ''} on the bottom of your deck.`);
+    for (const c of cards) { p.hand.splice(p.hand.indexOf(c), 1); p.deck.push(c); }
+    L(`${p.nm} puts ${n} card${n > 1 ? 's' : ''} on the bottom of their deck.`);
+  }
+  if (p.hand.length < floor) await drawN(p, floor - p.hand.length);
+  if (G.tf.closing || G.tf.gb) { L('Closing draw.'); await drawN(p, 2); }
+  for (const a of p.acts.filter(a => !a.ling)) { p.acts.splice(p.acts.indexOf(a), 1); p.disc.push(a.c); }
+  const o = opp(p);
+  for (const a of o.acts.filter(a => a.mv)) { o.acts.splice(o.acts.indexOf(a), 1); o.disc.push(a.c); }
+  HOOK.change();
+}
+async function mainPhase(p, bonus) {
+  G.phase = 'main'; G.tf.rulesMain = 0; G.tf.actsMain = 0;
+  if (bonus) L(`${p.nm} returns to the Main Phase.`);
+  if (ruleActive('rtc') && notUsed(p, 'rtc')) { markUsed(p, 'rtc'); L('Right to Counsel.'); await drawN(p, 1); }
+  for (let guard = 0; guard < 200; guard++) {
+    const req = {
+      t: 'main',
+      rules: p.hand.filter(c => D[c.k].t === 'rule' && !ruleBlock(p, c)).map(c => c.id),
+      acts: p.hand.filter(c => (D[c.k].t === 'action' || D[c.k].t === 'split') && !actionBlock(p, c)).map(c => c.id),
+      atty: attyOption(p), amnesty: amnestyOption(p), no: {},
+    };
+    for (const c of p.hand) {
+      const t = D[c.k].t;
+      if (t === 'rule' && !req.rules.includes(c.id)) req.no[c.id] = ruleBlock(p, c);
+      if ((t === 'action' || t === 'split') && !req.acts.includes(c.id)) req.no[c.id] = actionBlock(p, c);
+    }
+    const r = await ask(p.i, req);
+    if (r.a === 'play') return;
+    if (r.a === 'rule') {
+      const c = p.hand.find(x => x.id === r.id);
+      p.hand.splice(p.hand.indexOf(c), 1);
+      L(`${p.nm} plays the Rule ${D[c.k].n}.`);
+      await placeRule(p, c);
+      await marcusCheck(opp(p));
+    } else if (r.a === 'act') {
+      const c = p.hand.find(x => x.id === r.id);
+      p.hand.splice(p.hand.indexOf(c), 1);
+      p.acts.push({ c, ling: !!D[c.k].ling, mv: false });
+      G.tf.actsMain++;
+      L(`${p.nm} plays the Action ${D[c.k].n}.`);
+      await resolveAction(p, c);
+      await marcusCheck(opp(p));
+    } else if (r.a === 'amnesty') {
+      await payDiscard(p, 1, 'Amnesty: discard 1 card to ignore all Suit Rules for your legal play this turn.');
+      G.tf.ignSuit = true; L(`${p.nm} invokes Amnesty: Suit Rules are set aside for this turn’s play.`);
+    } else if (r.a === 'atty') {
+      await useAttorney(p);
+    }
+  }
+}
+async function playPhase(p) {
+  G.phase = 'play';
+  const li = legalInfo(p);
+  if (!li.ok) lose(p, `${p.nm} has no legal play. Case closed: ${opp(p).nm} wins by Restriction.`);
+  const r = await ask(p.i, { t: 'play', n: li.n, ids: li.cards.map(c => c.id) });
+  const cards = r.ids.map(id => p.hand.find(c => c.id === id));
+  for (const c of cards) { p.hand.splice(p.hand.indexOf(c), 1); G.pile.push(c); }
+  L(`${p.nm} makes the legal play ${cards.map(c => fv(c) + SYM[fs(c)]).join(' + ')}.`);
+  const low = cards.some(c => fv(c) <= 4), high = cards.some(c => fv(c) >= 5);
+  if (ruleActive('goodb') && low && !G.tf.gb) { G.tf.gb = true; L('Good Behaviour: 2 extra cards at the End Phase.'); }
+  const o = opp(p);
+  if (p.atty === 'nadia' && notUsed(p, 'nadia') && p.hand.some(c => D[c.k].t === 'normal')) {
+    markUsed(p, 'nadia');
+    if (await yesNo(p, 'nadia', 'Nadia Osei: discard 1 Normal card to force your opponent to discard 1 Normal card?', 'Enforce', 'Skip')) {
+      const mine = await pickCards(p, p.hand.filter(c => D[c.k].t === 'normal'), 1, 1, 'discard', 'Discard 1 Normal card.');
+      await discardCards(p, mine);
+      const theirs = o.hand.filter(c => D[c.k].t === 'normal');
+      if (theirs.length) { const t = await pickCards(o, theirs, 1, 1, 'discard', 'Nadia Osei forces you to discard 1 Normal card.'); await discardCards(o, t, true); }
+      else { L(`${o.nm} has no Normal cards and reveals their hand.`); await ask(p.i, { t: 'info', title: `${o.nm} has no Normal cards. Their hand:`, cards: o.hand.map(cv) }); }
+    }
+  }
+  if (ruleActive('opensess') && p.hand.length) {
+    const c = await pickCards(p, p.hand, 0, 1, 'opensess', 'Open Session: you may discard 1 card (leave empty to keep all).');
+    if (c.length) await discardCards(p, c);
+  }
+  let bonus = false;
+  if (G.tf.dj) {
+    G.tf.dj = false;
+    for (const a of p.acts.slice()) { p.acts.splice(p.acts.indexOf(a), 1); p.disc.push(a.c); if (a.c.k === 'sruling') p.rules.forEach(r => r.prot = false); }
+    L('Double Jeopardy: Action Zone cleared, back to the Main Phase.');
+    bonus = true;
+  }
+  if (ruleActive('compel') && high && notUsed(p, 'compel')) {
+    markUsed(p, 'compel');
+    if (await yesNo(p, 'compel', 'Compelling Evidence: draw 1 card and return to your Main Phase? You will have to make another legal play.', 'Draw & return', 'Decline')) {
+      await drawN(p, 1); bonus = true;
+    }
+  }
+  HOOK.change();
+  return bonus;
+}
+
+async function useAttorney(p) {
+  const o = opp(p);
+  if (p.atty === 'owen' && !p.owenUsed) {
+    p.owenUsed = true;
+    for (const r of allRules().slice()) removeRule(r, 'Owen Calloway');
+    L('Owen Calloway clears the bench of every Rule.');
+  } else if (p.atty === 'sebastian' && notUsed(p, 'seb') && o.hand.length) {
+    markUsed(p, 'seb');
+    const c = o.hand[Math.floor(Math.random() * o.hand.length)];
+    o.hand.splice(o.hand.indexOf(c), 1); p.hand.push(c);
+    L(`Sebastian Voss takes a random card from ${o.nm}.`);
+    const [g] = await pickCards(p, p.hand, 1, 1, 'give', `You took ${cn(c)}. Choose 1 card to give to ${o.nm}.`);
+    p.hand.splice(p.hand.indexOf(g), 1); o.hand.push(g);
+    L(`${p.nm} hands ${o.nm} a card.`);
+  } else if (p.atty === 'vera' && notUsed(p, 'vera') && p.rules.length && o.disc.length) {
+    markUsed(p, 'vera');
+    const [r] = await pickCards(p, p.rules, 1, 1, 'ownremove', 'Vera Malone: remove 1 of your active Rules.', rv);
+    removeRule(r, 'Vera Malone');
+    const [c] = await pickCards(p, o.disc, 1, 1, 'take', `Take 1 card from ${o.nm}’s discard pile.`);
+    o.disc.splice(o.disc.indexOf(c), 1); p.hand.push(c);
+    L(`${p.nm} takes ${cn(c)} from ${o.nm}’s discard pile.`);
+  }
+}
+
+async function marcusCheck(m) {
+  if (G.over || m.atty !== 'marcus' || G.cur === m.i) return;
+  if (m.used.marcus === G.turnNo || m.acts.length) return;
+  const rebs = m.hand.filter(c => D[c.k].tags.includes('REBUTTAL') && !actionPre(m, c, 1));
+  if (!rebs.length || m.hand.length < 2) return;
+  if (!(await yesNo(m, 'marcus', `Marcus Vega: ${opp(m).nm} just played a card. Discard 1 card to play a Rebuttal now?`, 'Objection!', 'Let it go'))) return;
+  m.used.marcus = G.turnNo;
+  const [c] = await pickCards(m, rebs, 1, 1, 'marcuscard', 'Choose the Rebuttal to play.');
+  await payDiscard(m, 1, 'Marcus Vega: discard 1 card to make your objection.', c);
+  if (!m.hand.includes(c)) return;
+  m.hand.splice(m.hand.indexOf(c), 1);
+  m.acts.push({ c, ling: false, mv: true });
+  L(`${m.nm} objects with ${D[c.k].n}!`);
+  if (!actionPre(m, c)) await resolveAction(m, c);
+}
+
+async function resolveAction(p, c) {
+  const o = opp(p), k = c.k;
+  const ownRule = t => pickCards(p, p.rules, 1, 1, 'ownremove', t, rv);
+  switch (k) {
+    case 'sobj': {
+      const [r] = await pickCards(p, allRules(), 1, 1, 'ignore', 'Sustained Objection: choose 1 Rule to ignore for your legal play this turn.', rv);
+      G.tf.ignIds.push(r.c.id); L(`${D[r.c.k].n} is ignored for ${p.nm}’s play this turn.`); break;
+    }
+    case 'rfc': await drawN(p, 2); break;
+    case 'recusal': { const [r] = await ownRule('Voluntary Recusal: remove 1 of your Rules.'); removeRule(r, 'recused'); await drawN(p, 3); break; }
+    case 'expedite': G.tf.closing = true; L('Expedited Hearing: 2 extra cards at the End Phase.'); break;
+    case 'charref': {
+      await payDiscard(p, 1, 'Character Reference: discard 1 card.');
+      const pool = p.disc.filter(x => D[x.k].t === 'rule');
+      const [r] = await pickCards(p, pool, 1, 1, 'retrieve', 'Return 1 Rule from your discard pile to your hand.');
+      if (r) { p.disc.splice(p.disc.indexOf(r), 1); p.hand.push(r); L(`${p.nm} retrieves ${D[r.k].n}.`); }
+      break;
+    }
+    case 'procimm': G.tf.ignValue = true; L('Procedural Immunity: Value Rules are ignored for this play.'); break;
+    case 'conddis': await drawN(p, p.rules.length < o.rules.length ? 3 : 1); break;
+    case 'mitig': G.tf.single = true; L('Mitigating Circumstances: this play needs only 1 Normal card.'); break;
+    case 'discretion': if (p.rules.length <= 2) await drawN(p, 3); else L('Counsel’s Discretion: too many Rules in play, no draw.'); break;
+    case 'plea': {
+      const rs = await pickCards(p, p.rules, 0, 3, 'ownremove', 'Plea Bargain: remove up to 3 of your Rules (draw 2 for each).', rv);
+      rs.forEach(r => removeRule(r, 'plea'));
+      if (rs.length) await drawN(p, rs.length * 2);
+      G.tf.plea = true; break;
+    }
+    case 'overruled': {
+      const pool = o.rules.filter(r => r.d != null && r.d <= 2 && !r.prot);
+      const [r] = await pickCards(p, pool, 1, 1, 'oppremove', 'Overruled: remove an opposing Rule with duration 2 or less.', rv);
+      if (r) removeRule(r, 'Overruled'); break;
+    }
+    case 'cease': {
+      const pool = o.acts.filter(a => a.ling);
+      const [a] = await pickCards(p, pool.map(a => a.c), 1, 1, 'oppact', 'Cease and Desist: remove a lingering Action.');
+      if (a) { const x = o.acts.find(y => y.c === a); o.acts.splice(o.acts.indexOf(x), 1); o.disc.push(a); if (a.k === 'sruling') o.rules.forEach(r => r.prot = false); L(`${D[a.k].n} is struck down.`); }
+      break;
+    }
+    case 'material': {
+      const [r] = await ownRule('Material Evidence: remove 1 of your Rules.'); removeRule(r, 'Material Evidence');
+      const top = G.pile.slice(-3).reverse();
+      const [t] = await pickCards(p, top, 1, 1, 'take', 'Take 1 card from the top of the shared play pile.');
+      if (t) { G.pile.splice(G.pile.indexOf(t), 1); p.hand.push(t); L(`${p.nm} takes ${cn(t)} from the shared pile.`); }
+      break;
+    }
+    case 'diligence': {
+      const top = p.deck.splice(0, 5);
+      const got = await pickCards(p, top, 0, 1, 'keep', 'Due Diligence: you may add 1 card to your hand. The rest go to the bottom of your deck.');
+      for (const x of top) (got.includes(x) ? p.hand : p.deck).push(x);
+      L(got.length ? `${p.nm} adds a card from Due Diligence.` : `${p.nm} keeps nothing from Due Diligence.`);
+      break;
+    }
+    case 'contempt': {
+      await payDiscard(p, 1, 'Contempt of Court: discard 1 card.');
+      const [r] = await pickCards(p, o.rules.filter(r => !r.prot), 1, 1, 'oppremove', 'Remove 1 opposing Rule.', rv);
+      if (r) removeRule(r, 'Contempt of Court'); break;
+    }
+    case 'mistrial': {
+      if (p.rules.length) { const [r] = await ownRule('Mistrial: remove 1 of your own Rules.'); removeRule(r, 'Mistrial'); }
+      const pool = o.rules.filter(r => !r.prot);
+      if (pool.length) { const [r] = await pickCards(o, pool, 1, 1, 'ownremove', 'Mistrial: remove 1 of your own Rules.', rv); removeRule(r, 'Mistrial'); }
+      break;
+    }
+    case 'venue': {
+      const pool = o.rules.filter(r => !r.prot && !p.rules.some(x => x.c.k === r.c.k));
+      const [r] = await pickCards(p, pool, 1, 1, 'venue', 'Change of Venue: take 1 opposing Rule into your Rule Zone.', rv);
+      if (r) {
+        o.rules.splice(o.rules.indexOf(r), 1);
+        L(`${D[r.c.k].n} moves to ${p.nm}’s Rule Zone.`);
+        await placeRule(p, r.c, true, r.d);
+      }
+      break;
+    }
+    case 'gag': await payDiscard(p, 1, 'Gag Order: discard 1 card.'); L(`${o.nm} cannot play Rules until ${p.nm}’s next turn.`); break;
+    case 'appeal': {
+      await payDiscard(p, 2, 'Appeal: discard 2 cards.');
+      const rs = await pickCards(p, p.disc.filter(x => D[x.k].t === 'rule'), 0, 2, 'retrieve', 'Return up to 2 Rules from your discard pile to your hand.');
+      rs.forEach(x => { p.disc.splice(p.disc.indexOf(x), 1); p.hand.push(x); });
+      if (rs.length) L(`${p.nm} retrieves ${rs.map(cn).join(', ')}.`); break;
+    }
+    case 'retrial': {
+      await payDiscard(p, 1, 'Retrial: discard 1 card.');
+      const rs = await pickCards(p, p.disc.filter(x => D[x.k].t !== 'normal' && x !== c), 0, 4, 'retrial', 'Put up to 4 Rule or Action cards from your discard pile on the bottom of your deck.');
+      rs.forEach(x => { p.disc.splice(p.disc.indexOf(x), 1); p.deck.push(x); });
+      L(`${p.nm} shuffles ${rs.length} card${rs.length === 1 ? '' : 's'} back under their deck.`); break;
+    }
+    case 'injunct': {
+      await payDiscard(p, 1, 'Temporary Injunction: discard 1 card.');
+      const n = Math.min(2, o.hand.length);
+      if (n) { const cs = await pickCards(o, o.hand, n, n, 'discard', `Temporary Injunction: discard ${n} card${n > 1 ? 's' : ''} of your choice.`); await discardCards(o, cs, true); }
+      break;
+    }
+    case 'dj': await payDiscard(p, 1, 'Double Jeopardy: discard 1 card.'); G.tf.dj = true; L('Double Jeopardy: a second legal play will follow.'); break;
+    case 'sealed': { const [r] = await ownRule('Sealed Verdict: remove 1 of your Rules.'); removeRule(r, 'Sealed Verdict'); L(`Until ${p.nm}’s next turn, ${o.nm} must discard 1 card per Rule played.`); break; }
+    case 'sruling': {
+      const [r] = await pickCards(p, p.rules, 1, 1, 'protect', 'Sustained Ruling: choose 1 of your Rules to protect from Rebuttals.', rv);
+      r.prot = true; L(`${D[r.c.k].n} is protected from Rebuttals.`); break;
+    }
+    case 'subpoena': {
+      await payDiscard(p, 1, 'Subpoena: discard 1 card.');
+      const [x] = await pickCards(p, o.hand, 1, 1, 'subpoena', `${o.nm}’s hand. Choose 1 card for them to discard.`);
+      if (x) await discardCards(o, [x], true); break;
+    }
+    case 'fulldisc': {
+      const n = p.hand.length;
+      p.deck.push(...p.hand.splice(0)); L(`${p.nm} puts ${n} cards under their deck.`);
+      if (n) await drawN(p, n); break;
+    }
+  }
+  HOOK.change();
+}
+
+// ---------- AI ----------
+function keepVal(c, p) {
+  const t = D[c.k].t;
+  if (t === 'normal') { const li = legalInfo(p); return 1 + (li.cards.some(x => x.id === c.id) ? 0.6 : 0) + Math.abs(fv(c) - 4.5) * 0.05; }
+  if (t === 'split') return 2.6;
+  if (t === 'rule') return p.atty === 'calvin' ? 0.5 : 2.2;
+  return 2.4;
+}
+function harmTo(p, r) { // how badly rule r restricts player p's hand
+  if (D[r.c.k].tags.includes('QUANTITY')) return 2;
+  return p.hand.filter(c => isN(c) && ruleBlocks(r.c.k, fv(c), fs(c))).length * 0.6 + (D[r.c.k].tags.includes('RESTRICTION') ? 0.5 : 0);
+}
+function aiLegalWith(p, mod) {
+  let rules = allRules().filter(r => !(mod.remove || []).includes(r));
+  if (mod.add) rules = rules.concat([{ c: mod.add, d: 1, o: p.i, prot: false }]);
+  const ig = curIg(p);
+  const ig2 = { ids: ig.ids.concat(mod.ignIds || []), value: ig.value || !!mod.value, suit: ig.suit || !!mod.suit, single: ig.single || !!mod.single };
+  const hand = p.hand.filter(c => !(mod.without || []).includes(c));
+  const cards = hand.filter(c => fits(c, rules, ig2));
+  const n = qtyNeed(p, rules, ig2, hand.length);
+  return { ok: cards.length >= n, spare: cards.length - n };
+}
+function aiMain(p, req) {
+  const o = opp(p);
+  const cands = [];
+  const now = aiLegalWith(p, {});
+  for (const id of req.rules) {
+    const c = p.hand.find(x => x.id === id), k = c.k, tg = D[k].tags;
+    const after = aiLegalWith(p, { add: c, without: [c] });
+    if (!after.ok) continue;
+    let s = 0;
+    if (tg.includes('RESTRICTION')) {
+      s = 2 + (o.hand.length <= 5 ? 1.5 : 0) + (o.hand.length <= 3 ? 1.5 : 0);
+      if (after.spare < 1) s -= 1.5;
+      if (k === 'disrep' && p.hand.length - 1 > o.hand.length) s = 0;
+    } else s = { rtc: 3, expert: 2.4, goodb: 2.6, compel: 2.4, opensess: 2.2, opendisc: 3, stay: 0.6, amnesty: 0.8 }[k] || 1;
+    if (p.rules.length >= 4) s -= 1.6;
+    cands.push({ s, r: { a: 'rule', id } });
+  }
+  for (const id of req.acts) {
+    const c = p.hand.find(x => x.id === id), k = c.k;
+    const without = aiLegalWith(p, { without: [c] });
+    let s = 0;
+    const fix = m => { const a = aiLegalWith(p, Object.assign({ without: [c] }, m)); return !now.ok && a.ok ? 6 : 0; };
+    switch (k) {
+      case 'procimm': s = fix({ value: true }); break;
+      case 'mitig': s = fix({ single: true }); break;
+      case 'sobj': { let best = 0; for (const r of allRules()) best = Math.max(best, fix({ ignIds: [r.c.id] })); s = best; break; }
+      case 'contempt': case 'overruled': case 'venue': {
+        const pool = o.rules.filter(r => !r.prot && (k !== 'overruled' || (r.d != null && r.d <= 2)));
+        let best = 0; for (const r of pool) best = Math.max(best, fix({ remove: [r] }) || harmTo(p, r));
+        s = best > 0 ? 1.2 + best : 0; break;
+      }
+      case 'recusal': case 'plea': { let best = 0; for (const r of p.rules) best = Math.max(best, fix({ remove: [r] })); s = best || (k === 'recusal' ? 2.6 : (p.rules.length >= 2 ? 2.2 : 0)); break; }
+      case 'rfc': s = 2.8; break;
+      case 'discretion': s = p.rules.length <= 2 ? 3 : 0; break;
+      case 'conddis': s = p.rules.length < o.rules.length ? 3 : 1.4; break;
+      case 'expedite': s = 2.5; break;
+      case 'diligence': s = 1.6; break;
+      case 'injunct': case 'subpoena': s = o.hand.length <= 6 ? 2.4 : 1.6; break;
+      case 'gag': s = o.hand.length >= 3 ? 2 : 1; break;
+      case 'dj': s = without.spare >= 2 ? 2.6 : 0; break;
+      case 'mistrial': s = o.rules.length > p.rules.length ? 2.2 : 0; break;
+      case 'charref': case 'appeal': s = 1.3; break;
+      case 'retrial': s = 0.5; break;
+      case 'fulldisc': s = now.ok ? 0.4 : 1.5; break;
+      case 'material': s = 1.2; break;
+      case 'sealed': s = 1; break;
+      case 'sruling': s = p.rules.some(r => D[r.c.k].tags.includes('RESTRICTION')) ? 1.6 : 0; break;
+      case 'cease': s = 2.2; break;
+    }
+    if (s < 6 && !without.ok && now.ok) s = 0; // don't spend the only legal card
+    if (D[k].t === 'split' && s < 6) s -= 0.4;
+    cands.push({ s, r: { a: 'act', id } });
+  }
+  if (req.atty) {
+    let s = 0;
+    if (p.atty === 'sebastian') s = 2.2;
+    if (p.atty === 'vera') s = p.rules.some(r => r.d === 1) ? 2.4 : 1.2;
+    if (p.atty === 'owen') { const a = aiLegalWith(p, { remove: allRules() }); s = (!now.ok && a.ok) ? 7 : (o.rules.length >= 3 && p.rules.length <= 1 ? 2.5 : 0); }
+    cands.push({ s, r: { a: 'atty' } });
+  }
+  if (req.amnesty && !now.ok && aiLegalWith(p, { suit: true }).ok) cands.push({ s: 6, r: { a: 'amnesty' } });
+  cands.sort((a, b) => b.s - a.s);
+  if (cands.length && cands[0].s >= 1.9) return cands[0].r;
+  return { a: 'play' };
+}
+function aiPlay(p, req) {
+  const cards = req.ids.map(id => p.hand.find(c => c.id === id));
+  const cg = ruleActive('compel'), gb = ruleActive('goodb');
+  const sc = c => (D[c.k].t === 'split' ? -3 : 0) + (cg && fv(c) >= 5 ? 1 : 0) + (gb && fv(c) <= 4 ? 1 : 0) + Math.random() * 0.3;
+  cards.sort((a, b) => sc(b) - sc(a));
+  return { ids: cards.slice(0, req.n).map(c => c.id) };
+}
+function findCard(id) {
+  for (const pl of G.players) for (const z of [pl.hand, pl.deck, pl.disc]) { const c = z.find(x => x.id === id); if (c) return c; }
+  for (const pl of G.players) for (const r of pl.rules) if (r.c.id === id) return r.c;
+  return G.pile.find(x => x.id === id);
+}
+function aiPick(p, req) {
+  const items = req.cards.map(x => ({ x, c: findCard(x[0]) || { id: x[0], k: x[1] } }));
+  const ruleOf = id => allRules().find(r => r.c.id === id);
+  let score;
+  switch (req.why) {
+    case 'discard': case 'bottom': case 'give': case 'opensess':
+      score = it => -keepVal(it.c, p); break;
+    case 'replace': case 'ownremove':
+      score = it => { const r = ruleOf(it.x[0]); return r ? harmTo(p, r) - (r.d == null ? 3 : r.d) * 0.4 : 0; }; break;
+    case 'oppremove': case 'venue':
+      score = it => { const r = ruleOf(it.x[0]); return r ? harmTo(p, r) + (r.d == null ? 1 : 0) : 0; }; break;
+    case 'ignore':
+      score = it => { const r = ruleOf(it.x[0]); return r ? harmTo(p, r) : 0; }; break;
+    case 'protect':
+      score = it => { const r = ruleOf(it.x[0]); return r ? (D[r.c.k].tags.includes('RESTRICTION') ? 2 : 0) + (r.d == null ? 1 : r.d * 0.2) : 0; }; break;
+    case 'subpoena': score = it => keepVal(it.c, opp(p)); break;
+    case 'retrial': score = () => -1; break;
+    default: score = it => keepVal(it.c, p);
+  }
+  items.sort((a, b) => score(b) - score(a));
+  let n = req.max;
+  if (req.why === 'opensess' || req.why === 'retrial') n = req.why === 'opensess' ? (keepVal(items[0].c, p) < 1.4 ? 1 : 0) : 0;
+  if (req.why === 'ownremove' && req.min === 0) n = items.filter(it => { const r = ruleOf(it.x[0]); return r && r.d != null && r.d <= 2; }).length; // plea
+  n = Math.max(req.min, Math.min(req.max, n));
+  return { ids: items.slice(0, n).map(it => it.x[0]) };
+}
+function aiDecide(p, req) {
+  switch (req.t) {
+    case 'main': return aiMain(p, req);
+    case 'play': return aiPlay(p, req);
+    case 'pick': return aiPick(p, req);
+    case 'yn':
+      if (req.why === 'compel') { const li = legalInfo(p); return { v: li.cards.length >= li.n + 1 }; }
+      if (req.why === 'nadia') return { v: p.hand.filter(c => D[c.k].t === 'normal').length >= 3 };
+      return { v: true };
+    case 'info': return { ok: 1 };
+  }
+}
+
+// ---------- view projection ----------
+const CHIP = { minstd: '≥ 5', summ: '≤ 4', extreme: '≥ 6', even: 'Even only', odd: 'Odd only', bop: '2 cards', disrep: '2 cards if your hand is larger' };
+function chipFor(k) { if (CHIP[k]) return CHIP[k]; if (k.startsWith('mts')) return 'No ' + SYM[k[3]]; if (k.startsWith('ej')) return SYM[k[2]] + ' only'; return null; }
+function viewFor(pi, logN = 60) {
+  const me = G.players[pi], cur = G.players[G.cur];
+  const ig = curIg(cur);
+  const chips = [];
+  for (const r of allRules()) { const t = chipFor(r.c.k); if (t) chips.push([t, ruleIgnored(r, ig) ? 1 : 0]); }
+  if (G.tf.single && chips.some(c => c[0].includes('2 cards'))) chips.forEach(c => { if (c[0].includes('2 cards')) c[1] = 1; });
+  const pv = p => ({
+    nm: p.nm, at: p.atty, hc: p.hand.length, dc: p.deck.length,
+    h: p.i === pi ? p.hand.map(cv) : null,
+    r: p.rules.map(rv), a: p.acts.map(a => [a.c.id, a.c.k, a.ling ? 1 : 0]),
+    dz: p.disc.length, dt: p.disc.slice(-12).map(cv), ow: p.owenUsed ? 1 : 0,
+  });
+  let fit = null, need = 0, legalNow = null;
+  if (G.cur === pi && !G.over) { const li = legalInfo(me); fit = li.cards.map(c => c.id); need = li.n; legalNow = li.ok; }
+  const pend = G.pending;
+  return {
+    v: 2, me: pi, cur: G.cur, turn: G.turnNo, ph: G.phase, over: G.over ? 1 : 0, win: G.winner, why: G.reason,
+    p: [pv(G.players[0]), pv(G.players[1])],
+    pile: G.pile.slice(-3).map(cv), pc: G.pile.length,
+    chips, fit, need, ok: legalNow,
+    tf: { v: G.tf.ignValue ? 1 : 0, s: G.tf.ignSuit ? 1 : 0, q: G.tf.single ? 1 : 0, dj: G.tf.dj ? 1 : 0, cl: (G.tf.closing || G.tf.gb) ? 1 : 0 },
+    log: G.log.slice(-logN),
+    req: pend && pend.pi === pi ? pend.req : null,
+    wait: pend && pend.pi !== pi ? pend.pi : -1,
+  };
+}
+if (typeof module !== 'undefined') module.exports = { D, ATT, PRESETS, NONNORMAL, deckCheck, newGame, runGame, viewFor, HOOK, get G() { return G; } };
+
+// ===== CASE CLOSED — table UI, deck builder, online play =====
+const $app = document.getElementById('app');
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function lsGet(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+const PHASE = { setup: 'Setup', start: 'Start Phase', main: 'Main Phase', play: 'Play Phase', end: 'End Phase' };
+const TYPE = { normal: 'Normal', rule: 'Rule', split: 'Split Action', action: 'Action' };
+const defBrief = () => ({ atty: 'elaine', deck: 'balanced', custom: Object.assign({}, PRESETS.balanced.c) });
+
+const S = {
+  screen: 'menu', mode: null,
+  name: lsGet('cc.name', '') || 'Counsel',
+  name2: lsGet('cc.name2', '') || 'Opposing Counsel',
+  brief: lsGet('cc.brief', null) || defBrief(),
+  brief2: lsGet('cc.brief2', null) || { atty: 'marcus', deck: 'lockdown', custom: Object.assign({}, PRESETS.lockdown.c) },
+  editing: 'brief', sel: [], sheet: null, pk: [], pkSeq: -1, peek: false, shownPi: -1, confirmLose: false,
+  remote: null, netMsg: '', sentKey: '', roomState: 'loading', tables: [], guestHere: true, toast: '', back: 'menu',
+};
+const NET = { peer: null, conn: null, role: null, code: null, tok: null, guestTok: null, guestCfg: null, lastResp: 0, pubT: null };
+
+function deckCounts(b) { return b.deck === 'custom' ? b.custom : (PRESETS[b.deck] ? PRESETS[b.deck].c : PRESETS.balanced.c); }
+function briefCheck(b) { return deckCheck(b.atty, deckCounts(b)); }
+function deckName(b) { return b.deck === 'custom' ? 'Custom deck' : PRESETS[b.deck].n; }
+function toast(t) { S.toast = t; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = ''; render(); }, 2600); }
+const randCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
+
+// ---------- card rendering ----------
+const isRed = s => s === 'H' || s === 'D';
+function cardHTML(id, k, o = {}) {
+  const d = D[k];
+  const cls = ['card'];
+  if (o.big) cls.push('big');
+  if (o.sel) cls.push('sel'); if (o.dim) cls.push('dim'); if (o.fit) cls.push('fit'); if (o.can) cls.push('can');
+  const attrs = o.act ? ` data-a="${o.act}" data-id="${esc(id)}"` : '';
+  const tag = o.act ? 'button' : 'div';
+  if (!d) return `<${tag} class="card unk"${attrs}>?</${tag}>`;
+  cls.push('t-' + d.t);
+  if (d.t === 'normal') {
+    const [v, s] = d.f; if (isRed(s)) cls.push('red');
+    return `<${tag} class="${cls.join(' ')}"${attrs} aria-label="${v} of ${SNAME[s]}"><span class="pip tl">${v}<i>${SYM[s]}</i></span><span class="mid">${SYM[s]}</span><span class="pip br">${v}<i>${SYM[s]}</i></span></${tag}>`;
+  }
+  let band = TYPE[d.t], sub = '';
+  if (d.t === 'rule') { band = 'Rule'; sub = d.d ? 'D' + d.d : 'Permanent'; }
+  if (d.t === 'action') sub = d.ling ? 'Lingering' : 'Instant';
+  if (d.t === 'split') band = 'Split';
+  const face = d.t === 'split' ? `<span class="face ${isRed(d.f[1]) ? 'red' : ''}">${d.f[0]}${SYM[d.f[1]]}</span>` : '';
+  const chip = d.t === 'rule' && chipFor(k) ? ` · ${esc(chipFor(k))}` : '';
+  return `<${tag} class="${cls.join(' ')}"${attrs} aria-label="${esc(d.n)}"><span class="band"><span>${band}</span></span><span class="nm">${esc(d.n)}</span>${face}<span class="sub">${esc(sub)}${o.big ? chip : ''}</span></${tag}>`;
+}
+function tileHTML(r, isAct, pi) {
+  const id = r[0], k = r[1], d = D[k]; if (!d) return '';
+  if (isAct) return `<button class="tile t-${d.t}" data-a="tile" data-id="${esc(id)}" data-k="${esc(k)}" data-p="${pi}"><b>${esc(d.n)}</b><span class="meta"><span>${r[2] ? 'Lingering' : 'Instant'}</span></span></button>`;
+  const dur = r[2] < 0 ? '∞' : r[2];
+  return `<button class="tile t-rule${r[3] ? ' prot' : ''}" data-a="tile" data-id="${esc(id)}" data-k="${esc(k)}" data-d="${esc(dur)}" data-pr="${r[3] ? 1 : 0}" data-p="${pi}"><b>${esc(d.n)}</b><span class="meta"><span>${esc(chipFor(k) || '')}</span><span class="dur${r[2] === 1 ? ' hot' : ''}">${dur}</span></span></button>`;
+}
+function cardText(k) {
+  const d = D[k]; if (!d) return '';
+  if (d.t === 'normal') return `A Normal card: value ${d.f[0]}, ${SNAME[d.f[1]]}. Use it as your legal play when it fits every active Rule.`;
+  return d.tx;
+}
+function tagsHTML(k) {
+  const d = D[k]; if (!d) return '';
+  const t = [TYPE[d.t]];
+  if (d.t === 'rule') t.push(d.d ? 'Duration ' + d.d : 'Permanent');
+  if (d.t === 'action') t.push(d.ling ? 'Lingering' : 'Instant');
+  if (d.t === 'split') t.push('Face ' + d.f[0] + SYM[d.f[1]], 'Instant');
+  return `<div class="tags">${t.concat(d.tags).map(x => `<span class="tag">${esc(x)}</span>`).join('')}</div>`;
+}
+
+// ---------- engine glue ----------
+let rafPending = false;
+function render() {
+  if (rafPending) return; rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; try { draw(); } catch (e) { console.error(e); } });
+}
+HOOK.change = () => { render(); schedulePublish(); };
+function viewerPi() { if (S.mode === 'hot' && G) return G.pending ? G.pending.pi : G.cur; return 0; }
+function currentView() {
+  if (S.mode === 'guest') return S.remote;
+  if (!G) return null;
+  return viewFor(viewerPi());
+}
+function respond(resp) {
+  const v = currentView(); if (!v || !v.req) return;
+  S.sel = []; S.sheet = null; S.peek = false; S.confirmLose = false;
+  if (S.mode === 'guest') {
+    if (S.sentKey === v.gid + ':' + v.req.seq) return;
+    S.sentKey = v.gid + ':' + v.req.seq;
+    if (!guestSend({ type: 'resp', resp: Object.assign({ seq: v.req.seq, gid: v.gid }, resp) })) S.sentKey = '';
+    render(); return;
+  }
+  const pd = G && G.pending;
+  if (!pd || pd.req.seq !== v.req.seq) return;
+  G.pending = null; pd.res(resp);
+}
+function startLocal(mode) {
+  const b1 = S.brief, c1 = briefCheck(b1);
+  if (c1.errs.length) { toast('Your brief has problems: ' + c1.errs[0]); return; }
+  let p2;
+  if (mode === 'ai') {
+    const atts = Object.keys(ATT).filter(a => a !== b1.atty);
+    const at = atts[Math.floor(Math.random() * atts.length)];
+    const pre = at === 'calvin' ? 'veteran' : ['balanced', 'lockdown', 'speed'][Math.floor(Math.random() * 3)];
+    p2 = { nm: ATT[at].n.split(' ')[0] + ' (CPU)', atty: at, counts: PRESETS[pre].c, ctrl: 'ai' };
+  } else {
+    const c2 = briefCheck(S.brief2);
+    if (c2.errs.length) { toast('Player 2’s brief has problems: ' + c2.errs[0]); return; }
+    p2 = { nm: S.name2, atty: S.brief2.atty, counts: deckCounts(S.brief2), ctrl: 'local' };
+  }
+  S.lastLocal = mode;
+  newGame({ players: [{ nm: S.name, atty: b1.atty, counts: deckCounts(b1), ctrl: 'local' }, p2] });
+  S.mode = mode; S.screen = 'game'; S.sel = []; S.sheet = null; S.shownPi = -1;
+  runGame(); render();
+}
+function leaveGame() {
+  if (G && !G.over) abortGame(-1, 'The game was abandoned.');
+  netDestroy();
+  NET.role = null; NET.guestTok = null; S.remote = null; S.mode = null; S.screen = 'menu'; S.sheet = null;
+  render();
+}
+
+// ---------- online (PeerJS: browser-to-browser, no accounts) ----------
+const PFX = 'case-closed-v1-';
+function initRoom() {
+  S.roomState = typeof Peer !== 'undefined' ? 'ok' : 'none';
+  const m = (location.hash || '').match(/^#join-([A-Za-z0-9]{4,6})$/);
+  if (m) S.invite = m[1].toUpperCase();
+  render();
+}
+function inviteLink(code) { return location.origin + location.pathname + '#join-' + code; }
+function netDestroy() {
+  try { NET.conn && NET.conn.close(); } catch (e) { }
+  try { NET.peer && NET.peer.destroy(); } catch (e) { }
+  NET.peer = null; NET.conn = null;
+}
+function openTable() {
+  const c = briefCheck(S.brief); if (c.errs.length) { toast('Fix your brief first: ' + c.errs[0]); return; }
+  if (S.roomState !== 'ok') { toast('Online play could not load. Check your internet connection and reload.'); return; }
+  netDestroy();
+  NET.code = randCode(); NET.role = 'host'; NET.guestTok = null; NET.lastResp = 0;
+  S.mode = 'host'; S.screen = 'hostwait'; S.netMsg = 'Opening the table…'; S.guestHere = false;
+  const peer = new Peer(PFX + NET.code); NET.peer = peer;
+  peer.on('open', () => { if (NET.peer !== peer) return; S.netMsg = ''; render(); });
+  peer.on('error', e => {
+    if (NET.peer !== peer) return;
+    if (e.type === 'unavailable-id' && S.screen === 'hostwait') { openTable(); return; }
+    if (e.type === 'peer-unavailable') return;
+    S.netMsg = 'Connection problem (' + e.type + '). Your friend may not be able to reach you.'; render();
+  });
+  peer.on('disconnected', () => { if (NET.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (e) { } }, 1000); });
+  peer.on('connection', conn => {
+    conn.on('data', d => onHostData(conn, d));
+    conn.on('close', () => { if (conn === NET.conn) { S.guestHere = false; render(); } });
+  });
+  render();
+}
+function sanitizeGuest(pr) {
+  const at = ATT[pr.at] ? pr.at : 'elaine';
+  const counts = {};
+  if (pr.counts && typeof pr.counts === 'object') for (const k of NONNORMAL) { const n = Math.max(0, Math.min(3, pr.counts[k] | 0)); if (n) counts[k] = n; }
+  const ok = !deckCheck(at, counts).errs.length;
+  return { nm: String(pr.nm || 'Opposing Counsel').slice(0, 24), at, counts: ok ? counts : PRESETS[at === 'calvin' ? 'veteran' : 'balanced'].c };
+}
+function startOnline() {
+  const g = NET.guestCfg;
+  newGame({ players: [{ nm: S.name, atty: S.brief.atty, counts: deckCounts(S.brief), ctrl: 'local' }, { nm: g.nm, atty: g.at, counts: g.counts, ctrl: 'remote' }] });
+  G.gid = Math.floor(Math.random() * 1e9);
+  NET.lastResp = 0;
+  S.screen = 'game'; S.sel = []; S.sheet = null;
+  runGame(); render(); schedulePublish();
+}
+function onHostData(conn, d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.type === 'hello') {
+    if (typeof d.tok !== 'string') return;
+    if (!NET.guestTok) {
+      if (S.screen !== 'hostwait') { try { conn.send({ type: 'full' }); } catch (e) { } return; }
+      NET.guestTok = d.tok; NET.conn = conn; S.guestHere = true; NET.guestCfg = sanitizeGuest(d); startOnline();
+    } else if (d.tok === NET.guestTok) {
+      NET.conn = conn; S.guestHere = true; schedulePublish(); render();
+    } else { try { conn.send({ type: 'full' }); } catch (e) { } setTimeout(() => { try { conn.close(); } catch (e) { } }, 800); }
+    return;
+  }
+  if (conn !== NET.conn || !G) return;
+  if (d.type === 'concede' && d.gid === G.gid && !G.over) { abortGame(0, `${G.players[1].nm} concedes. Case closed: ${G.players[0].nm} wins.`); return; }
+  if (d.type === 'resp') {
+    const r = d.resp;
+    if (!r || typeof r !== 'object' || r.gid !== G.gid || typeof r.seq !== 'number' || r.seq <= NET.lastResp) return;
+    const pd = G.pending;
+    if (pd && pd.pi === 1 && pd.req.seq === r.seq) {
+      NET.lastResp = r.seq;
+      const x = {}; for (const k of ['a', 'id', 'ids', 'v', 'ok']) if (k in r) x[k] = r[k];
+      G.pending = null; pd.res(x);
+    }
+  }
+}
+function schedulePublish() {
+  if (S.mode !== 'host' || !G || NET.pubT) return;
+  NET.pubT = setTimeout(() => {
+    NET.pubT = null;
+    if (!G || !NET.conn || !NET.conn.open) return;
+    const st = viewFor(1, 40); st.gid = G.gid;
+    try { NET.conn.send({ type: 'st', st }); } catch (e) { console.warn('send failed', e); }
+  }, 40);
+}
+function joinTable(code) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  if (code.length < 4) { toast('Table codes have 4 characters.'); return; }
+  const c = briefCheck(S.brief); if (c.errs.length) { toast('Fix your brief first: ' + c.errs[0]); return; }
+  if (S.roomState !== 'ok') { toast('Online play could not load. Check your internet connection and reload.'); return; }
+  netDestroy();
+  const toks = lsGet('cc.toks', {}); if (!toks[code]) { toks[code] = Math.random().toString(36).slice(2, 12); lsSet('cc.toks', toks); }
+  NET.role = 'guest'; NET.code = code; NET.tok = toks[code];
+  S.mode = 'guest'; S.screen = 'game'; S.remote = null; S.sentKey = ''; S.netMsg = 'Connecting to table ' + code + '…'; S.invite = null;
+  try { history.replaceState(null, '', location.pathname); } catch (e) { }
+  const peer = new Peer(); NET.peer = peer;
+  peer.on('open', () => { if (NET.peer === peer) connectGuest(); });
+  peer.on('error', e => {
+    if (NET.peer !== peer) return;
+    S.netMsg = e.type === 'peer-unavailable' ? `No open table with the code ${code}. Check the code, or ask your friend to open the table again.` : 'Connection problem (' + e.type + ').';
+    render();
+  });
+  peer.on('disconnected', () => { if (NET.peer === peer && !peer.destroyed) setTimeout(() => { try { peer.reconnect(); } catch (e) { } }, 1000); });
+  render();
+}
+function connectGuest() {
+  const peer = NET.peer; if (!peer) return;
+  const conn = peer.connect(PFX + NET.code, { reliable: true }); NET.conn = conn;
+  conn.on('open', () => {
+    conn.send({ type: 'hello', tok: NET.tok, nm: S.name, at: S.brief.atty, counts: deckCounts(S.brief) });
+    S.netMsg = S.remote ? '' : 'Connected. Waiting for the game to start…';
+    render();
+  });
+  conn.on('data', d => {
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'st' && d.st && typeof d.st === 'object') { if (!S.remote || S.remote.gid !== d.st.gid) S.sentKey = ''; S.remote = d.st; S.netMsg = ''; }
+    else if (d.type === 'full') { S.remote = null; S.netMsg = 'This table already has two players.'; }
+    render();
+  });
+  conn.on('close', () => {
+    if (NET.conn !== conn || NET.role !== 'guest') return;
+    S.netMsg = 'Lost the connection to the host. Reconnecting…'; S.sentKey = ''; render();
+    setTimeout(() => { if (NET.role === 'guest' && NET.conn === conn && NET.peer && !NET.peer.destroyed) connectGuest(); }, 2000);
+  });
+}
+function guestSend(msg) {
+  if (NET.conn && NET.conn.open) { try { NET.conn.send(msg); return true; } catch (e) { } }
+  toast('Not connected to the host right now.'); return false;
+}
+function concede() {
+  const v = currentView(); if (!v || v.over) { leaveGame(); return; }
+  if (S.mode === 'guest') { guestSend({ type: 'concede', gid: v.gid }); S.sheet = null; toast('You conceded.'); return; }
+  const me = viewerPi();
+  abortGame(1 - me, `${G.players[me].nm} concedes. Case closed: ${G.players[1 - me].nm} wins.`);
+  S.sheet = null;
+}
+function copyInvite() {
+  const link = inviteLink(NET.code);
+  try { navigator.clipboard.writeText(link).then(() => toast('Invite link copied.'), () => toast(link)); } catch (e) { toast(link); }
+}
+
+// ---------- drawing ----------
+function draw() {
+  let h = '';
+  switch (S.screen) {
+    case 'menu': h = menuHTML(); break;
+    case 'brief': h = briefHTML(); break;
+    case 'hotsetup': h = hotHTML(); break;
+    case 'rules': h = rulesHTML(); break;
+    case 'hostwait': h = hostWaitHTML(); break;
+    case 'game': h = gameHTML(); break;
+  }
+  if (S.toast) h += `<div class="toast" role="status">${esc(S.toast)}</div>`;
+  const ae = document.activeElement, aid = ae && ae.id, ss = ae && ae.selectionStart;
+  const hs = document.querySelector('.hand'), hsx = hs ? hs.scrollLeft : 0;
+  $app.innerHTML = h;
+  if (aid) { const el = document.getElementById(aid); if (el) { el.focus(); try { if (ss != null) el.setSelectionRange(ss, ss); } catch (e) { } } }
+  const hs2 = document.querySelector('.hand'); if (hs2) hs2.scrollLeft = hsx;
+}
+function menuHTML() {
+  const b = S.brief, c = briefCheck(b), A = ATT[b.atty];
+  let online;
+  if (S.roomState === 'loading') online = `<p class="muted">Loading…</p>`;
+  else if (S.roomState === 'none') online = `<p class="note">Online play could not load. Check your internet connection and reload the page.</p>`;
+  else online = `<div class="row"><button class="btn primary" data-a="host">Open a table</button><span class="muted">then send your friend the invite link</span></div>
+      <div class="row"><input type="text" id="joincode" maxlength="6" placeholder="ABCD" value="${esc(S.invite || '')}" style="max-width:120px;text-transform:uppercase" aria-label="Table code"><button class="btn${S.invite ? ' primary' : ''}" data-a="joincode">Join table</button></div>
+      <p class="note">No accounts needed. Whoever opens the table keeps this page open while you play.</p>`;
+  const invite = S.invite ? `<section class="panel" style="border-color:var(--brass)"><span class="eyebrow">You are invited</span><h2>Table ${esc(S.invite)}</h2><p class="muted" style="margin:0">Set your name and brief below if you like, then join.</p><div class="row"><button class="btn primary" data-a="join" data-code="${esc(S.invite)}">Join table ${esc(S.invite)}</button></div></section>` : '';
+  return `<div class="menu">
+  <div class="crest"><span class="eyebrow">The court is now in session</span><h1>CASE <em>Closed</em></h1><p>A two-player duel of counsel. Play Rules that bind both sides, then make a legal play every turn. Empty your deck first, or leave your rival with nothing legal to play.</p></div>
+  ${invite}<section class="panel"><label class="eyebrow" for="name">Your name</label><input type="text" id="name" maxlength="20" value="${esc(S.name)}"></section>
+  <section class="panel"><div class="brief-sum"><div><span class="eyebrow">Your brief</span><h2>${esc(A.n)}</h2><div class="muted">${esc(A.ep)} · ${esc(deckName(b))} · ${c.size} cards</div></div><button class="btn" data-a="editbrief" data-w="brief">Change brief</button></div>
+   ${c.errs.length ? `<div class="errs">${esc(c.errs.join(' · '))}</div>` : ''}</section>
+  <section class="panel"><h2>Play</h2><div class="modes">
+    <button class="mode" data-a="ai"><b>Against the computer</b><span>A computer attorney with a random brief.</span></button>
+    <button class="mode" data-a="hotsetup"><b>Pass and play</b><span>Two players, one device. Hands stay hidden between turns.</span></button>
+    <button class="mode" data-a="rules"><b>How to play</b><span>The rulebook in two minutes.</span></button>
+  </div></section>
+  <section class="panel"><h2>Online</h2>${online}</section>
+  </div>`;
+}
+function briefHTML() {
+  const key = S.editing, b = S[key];
+  const c = briefCheck(b);
+  const attys = Object.keys(ATT).map(a => `<button class="atty${b.atty === a ? ' on' : ''}" data-a="setatty" data-v="${a}"><b>${esc(ATT[a].n)}</b><i>${esc(ATT[a].ep)}</i><span>${esc(ATT[a].tx)}</span></button>`).join('');
+  const pres = Object.keys(PRESETS).map(p => {
+    const bad = deckCheck(b.atty, PRESETS[p].c).errs.length;
+    return `<button class="preset${b.deck === p ? ' on' : ''}" data-a="setdeck" data-v="${p}" ${bad ? 'disabled' : ''}><b>${esc(PRESETS[p].n)}</b><span>${esc(PRESETS[p].d)}</span></button>`;
+  }).join('') + `<button class="preset${b.deck === 'custom' ? ' on' : ''}" data-a="setdeck" data-v="custom"><b>Custom deck</b><span>Pick every card yourself below.</span></button>`;
+  let builder = '';
+  if (b.deck === 'custom') {
+    const color = { rule: 'var(--rule)', split: 'var(--split)', action: 'var(--act)' };
+    const groups = ['rule', 'split', 'action'].map(t => {
+      const rows = NONNORMAL.filter(k => D[k].t === t).map(k => {
+        const n = b.custom[k] | 0, dis = b.atty === 'calvin' && t === 'rule';
+        return `<div class="bld-row"><span class="stripe" style="background:${color[t]}"></span><div style="min-width:0"><div class="nm">${esc(D[k].n)}${t === 'split' ? ` <span class="muted">${D[k].f[0]}${SYM[D[k].f[1]]}</span>` : ''}${t === 'rule' ? ` <span class="muted">${D[k].d ? 'D' + D[k].d : 'Perm.'}</span>` : ''}</div><div class="tx">${esc(D[k].tx)}</div></div>
+        <div class="stepper"><button data-a="cnt" data-k="${k}" data-d="-1" ${n <= 0 ? 'disabled' : ''} aria-label="Remove one">−</button><b>${n}</b><button data-a="cnt" data-k="${k}" data-d="1" ${n >= 3 || dis ? 'disabled' : ''} aria-label="Add one">+</button></div></div>`;
+      }).join('');
+      return `<h3 class="eyebrow" style="margin-top:8px">${t === 'rule' ? 'Rule cards' : t === 'split' ? 'Split Action cards' : 'Non-Split Action cards'}</h3>${rows}`;
+    }).join('');
+    builder = `<section class="panel"><div class="row" style="justify-content:space-between"><h2>Custom deck</h2><div class="row"><span class="muted">Copy from</span>${Object.keys(PRESETS).map(p => `<button class="btn sm" data-a="copypre" data-v="${p}">${esc(PRESETS[p].n)}</button>`).join('')}<button class="btn sm ghost" data-a="clearcustom">Clear</button></div></div>
+      <p class="muted" style="margin:0">All 32 Normal cards (1–8 in every suit) are always included. Add 8 to 28 more, at most 3 of each.</p><div class="builder">${groups}</div></section>`;
+  }
+  return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="briefdone">‹ Back</button><span class="eyebrow">${key === 'brief2' ? 'Player 2’s brief' : 'Your brief'}</span></div>
+   <section class="panel"><h2>Choose your Attorney</h2><div class="attys">${attys}</div></section>
+   <section class="panel"><h2>Choose your deck</h2><div class="presets">${pres}</div></section>
+   ${builder}
+   <div class="valid"><div><b>${c.size} cards</b> <span class="muted">· ${c.nn} non-Normal</span><div class="${c.errs.length ? 'errs' : 'oks'}">${c.errs.length ? esc(c.errs.join(' · ')) : 'Deck is legal.'}</div></div><button class="btn primary" data-a="briefdone">Done</button></div></div>`;
+}
+function hotHTML() {
+  const card = (key, label, nameId, name) => { const b = S[key], c = briefCheck(b); return `<section class="panel"><span class="eyebrow">${label}</span><input type="text" id="${nameId}" maxlength="20" value="${esc(name)}" aria-label="${label} name"><div class="brief-sum"><div><b>${esc(ATT[b.atty].n)}</b> <span class="muted">· ${esc(deckName(b))} · ${c.size} cards</span>${c.errs.length ? `<div class="errs">${esc(c.errs[0])}</div>` : ''}</div><button class="btn sm" data-a="editbrief" data-w="${key}">Change brief</button></div></section>`; };
+  return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="tomenu">‹ Back</button><span class="eyebrow">Pass and play</span></div>
+  ${card('brief', 'Player 1', 'name', S.name)}${card('brief2', 'Player 2', 'name2', S.name2)}
+  <p class="note">The first player is chosen at random. Between decisions the screen covers itself so you can hand the device over without showing your hand.</p>
+  <div class="row"><button class="btn primary" data-a="hot">Start the case</button></div></div>`;
+}
+function hostWaitHTML() {
+  return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="leave">‹ Close table</button><span class="eyebrow">Online table</span></div>
+  <section class="panel" style="align-items:flex-start"><span class="eyebrow">Table code</span><h1 style="font-size:64px;letter-spacing:.12em">${esc(NET.code)}</h1>
+  ${S.netMsg ? `<p class="muted">${esc(S.netMsg)}</p>` : `<p>Waiting for an opponent. Send your friend the invite link, or tell them the code to type under <b>Online</b>.</p>
+  <div class="row"><button class="btn primary" data-a="copyinvite">Copy invite link</button></div><p class="muted" style="word-break:break-all;margin:0">${esc(inviteLink(NET.code))}</p>`}
+  <p class="muted">You play as ${esc(ATT[S.brief.atty].n)} with ${esc(deckName(S.brief))}. Keep this page open and your screen on: the game runs on your device.</p></section></div>`;
+}
+function rulesHTML() {
+  return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="tomenu">‹ Back</button><span class="eyebrow">How to play</span></div>
+  <div class="rules-doc">
+  <h3>Two ways to win</h3><ul><li><b>Deck-Out.</b> If your deck is empty at your End Phase, you win at once.</li><li><b>Restriction.</b> If a player has no legal play in their Play Phase, they lose at once.</li></ul>
+  <h3>Your brief</h3><p>Pick one Attorney (a leader with a power that is always in play) and a deck: all 32 Normal cards (1–8 in ♠ ♥ ♣ ♦) plus 8–28 Rule and Action cards, max 3 copies each. Both players start with 6 cards.</p>
+  <h3>Each turn</h3><ul>
+   <li><b>Start.</b> Every Rule’s duration ticks down by 1, on both sides. Rules that reach 0 expire. Your lingering Actions clear.</li>
+   <li><b>Main.</b> Play any number of Rules (max 4 in your Rule Zone, no duplicates) and an Action if your Action Zone has room (1 slot, Calvin 2).</li>
+   <li><b>Play.</b> Make one legal play: a Normal card, or a Split card’s face, that satisfies <i>every</i> active Rule from both zones. Burden of Proof and Disproportionate Representation make it two cards.</li>
+   <li><b>End.</b> Deck empty? You win. Otherwise draw up to your hand floor of 6 (never discard down), then any Closing draw. Instant Actions clear.</li></ul>
+  <h3>Card colours</h3><ul><li><b style="color:#5fb3ad">Rules</b> bind both players. Value Rules (≥5, ≤4, even, odd), Suit Rules (only ♥, no ♠) and Quantity Rules (two cards).</li><li><b style="color:#a58ad6">Split Actions</b> can be played as their effect in the Main Phase or as their printed face (like 3♣) for your legal play.</li><li><b style="color:#e0a04a">Actions</b> are pure effects.</li></ul>
+  <h3>First turn</h3><p>The first player may play at most 2 Rules and no Actions on their very first turn.</p>
+  <h3>Reading the table</h3><p>The green bench shows the top of the shared play pile and every active restriction as a chip. In your Main Phase, a gold underline marks the cards in your hand that fit right now; glowing cards can be played as a Rule or Action. Tap any card for its full text.</p>
+  <h3>Tip</h3><p>Before you lay down a Rule, make sure you can still make a legal play afterwards. Rules cannot be taken back.</p>
+  </div></div>`;
+}
+
+function gameHTML() {
+  const v = currentView();
+  if (!v) {
+    return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="leave">‹ Leave</button><span class="eyebrow">Table ${esc(NET.code || '')}</span></div><section class="panel"><h2>Online table</h2><p>${esc(S.netMsg || 'Connecting…')}</p></section></div>`;
+  }
+  if (S.mode === 'hot' && !v.over && S.shownPi !== v.me) {
+    const nm = v.p[v.me].nm;
+    return `<div class="cover"><span class="eyebrow">Pass the device</span><h2>${esc(nm)}</h2><p class="muted">${v.cur === v.me ? 'It is your turn.' : 'You have a decision to make.'}</p><button class="btn primary" data-a="reveal">I am ${esc(nm)}, show my hand</button></div>`;
+  }
+  const meI = v.me, me = v.p[meI], op = v.p[1 - meI];
+  const req = v.req && !(S.mode === 'guest' && S.sentKey === v.gid + ':' + v.req.seq) ? v.req : null;
+  if (req && req.seq !== S.pkSeq) { S.pkSeq = req.seq; S.pk = []; S.peek = false; if (req.t !== 'play') S.sel = []; if (req.t !== 'main') S.confirmLose = false; }
+  const seat = (p, pi, mine) => {
+    const A = ATT[p.at] || { n: '?', ep: '' };
+    return `<div class="seat${v.cur === pi && !v.over ? ' turn' : ''}"><div class="who"><b>${esc(p.nm)}</b><span>${esc(A.n)} · ${esc(A.ep)}</span></div>
+      <button class="icon-btn" data-a="attyinfo" data-p="${pi}" aria-label="Attorney ability">⚖</button>
+      <div class="stat" title="Cards in hand"><b>${p.hc}</b><i>Hand</i></div>
+      <div class="stat${p.dc <= 5 ? ' low' : ''}" title="Cards left in deck"><b>${p.dc}</b><i>Deck</i></div>
+      <button class="stat" data-a="disc" data-p="${pi}" title="Discard pile"><b>${p.dz}</b><i>Discard</i></button>
+      ${mine ? `<button class="icon-btn" data-a="gamemenu" aria-label="Game menu">☰</button>` : ''}</div>`;
+  };
+  const zones = (p, pi) => `<div class="zones"><div class="zone rules">${p.r.length ? p.r.map(r => tileHTML(r, false, pi)).join('') : '<span class="empty">No Rules</span>'}</div><div class="zone acts">${p.a.length ? p.a.map(a => tileHTML(a, true, pi)).join('') : '<span class="empty">Action Zone</span>'}</div></div>`;
+  const top = v.pile.length ? v.pile[v.pile.length - 1] : null;
+  const chips = v.chips.length ? v.chips.map(c => `<span class="chip${c[1] ? ' off' : ''}">${esc(c[0])}</span>`).join('') : '<span class="chip free">Any Normal card</span>';
+  const mods = [];
+  if (v.tf.v) mods.push('Value Rules ignored'); if (v.tf.s) mods.push('Suit Rules ignored'); if (v.tf.q) mods.push('1 card only');
+  if (v.tf.dj) mods.push('Double Jeopardy pending'); if (v.tf.cl) mods.push('+2 Closing draw');
+  const turnName = v.p[v.cur].nm;
+  const bench = `<section class="bench"><div class="turnline"><span>Turn ${v.turn} · ${esc(PHASE[v.ph] || '')}</span><span>${esc(turnName)}</span></div>
+    <div class="benchrow"><div class="pile">${top ? cardHTML(top[0], top[1], { act: 'pilecard' }) : '<div class="card back"></div>'}<span class="count">Pile ${v.pc}</span></div>
+    <div class="law"><span class="lbl">A legal play must be</span><div class="chips">${chips}${mods.map(m => `<span class="chip mod">${esc(m)}</span>`).join('')}</div></div></div>
+    <button class="lastlog" data-a="log" aria-label="Open the court record">${v.log.slice(-3).map(l => `<span>${esc(l)}</span>`).join('')}</button></section>`;
+  // hand
+  const fit = new Set(v.fit || []);
+  const hand = (me.h || []).map(([id, k]) => {
+    const o = { act: 'hand' };
+    if (req && req.t === 'main') { o.fit = fit.has(id); o.can = req.rules.includes(id) || req.acts.includes(id); }
+    if (req && req.t === 'play') { o.dim = !req.ids.includes(id); o.sel = S.sel.includes(id); o.fit = !o.dim; }
+    return cardHTML(id, k, o);
+  }).join('');
+  // bar
+  let bar = '';
+  if (v.over) bar = `<div class="msg"><b>Case closed.</b></div>`;
+  else if (req && req.t === 'main') {
+    bar = `<div class="msg">${v.ok ? 'You have a legal play.' : '<b style="color:var(--bad)">No legal play right now.</b> Change the Rules first.'}</div>
+      ${req.atty ? `<button class="btn sm" data-a="useatty">${esc(req.atty)}</button>` : ''}${req.amnesty ? `<button class="btn sm" data-a="amnesty">Amnesty</button>` : ''}
+      <button class="btn primary" data-a="toplay">${S.confirmLose ? 'Confirm: go to Play' : 'To Play Phase ›'}</button>`;
+  } else if (req && req.t === 'play') {
+    bar = `<div class="msg">Choose <b>${req.n}</b> card${req.n > 1 ? 's' : ''} that fit every Rule. ${S.sel.length}/${req.n}</div><button class="btn primary" data-a="makeplay" ${S.sel.length === req.n ? '' : 'disabled'}>Make legal play</button>`;
+  } else if (req && S.peek) bar = `<div class="msg">Looking at the table.</div><button class="btn primary" data-a="unpeek">Back to your decision</button>`;
+  else if (S.mode === 'guest' && v.req && S.sentKey === v.gid + ':' + v.req.seq) bar = `<div class="msg">Sending to the table…</div>`;
+  else if (v.wait >= 0) bar = `<div class="msg">Waiting for <b>${esc(v.p[v.wait].nm)}</b>…</div>`;
+  else bar = `<div class="msg">…</div>`;
+  let over = '';
+  if (req && !S.peek && (req.t === 'pick' || req.t === 'yn' || req.t === 'info')) over += decisionHTML(req);
+  if (S.sheet) over += sheetHTML(v, req);
+  if (v.over && !S.sheet) {
+    const w = v.win, title = w < 0 ? 'Adjourned' : (S.mode === 'hot' ? `${v.p[w].nm} wins` : (w === meI ? 'You win' : 'You lose'));
+    over += `<div class="verdict"><div class="card-v"><span class="eyebrow" style="color:var(--red)">Verdict</span><h2>${esc(title)}</h2><p>${esc(v.why)}</p><div class="row" style="justify-content:center">${S.mode !== 'guest' && w >= 0 ? '<button class="btn primary" data-a="rematch">Rematch</button>' : ''}<button class="btn" data-a="log">Court record</button><button class="btn" data-a="leave">Main menu</button></div>${S.mode === 'guest' ? '<p class="muted" style="font-size:13px">The host can start a rematch.</p>' : ''}</div></div>`;
+  }
+  const banner = (S.mode === 'guest' && S.netMsg) || (S.mode === 'host' && !S.guestHere && !v.over) ? `<div class="note" style="color:var(--brass)">${esc(S.mode === 'guest' ? S.netMsg : 'Your opponent disconnected. Waiting for them to reconnect…')}</div>` : '';
+  return `<div class="game">${banner}${seat(op, 1 - meI, false)}${zones(op, 1 - meI)}${bench}${zones(me, meI)}${seat(me, meI, true)}<div class="hand" aria-label="Your hand">${hand || '<span class="muted">Your hand is empty.</span>'}</div><div class="bar">${bar}</div></div>${over}`;
+}
+function decisionHTML(req) {
+  if (req.t === 'yn') return `<div class="scrim"><div class="sheet" role="dialog"><h3>${esc(req.title)}</h3><div class="actions"><button class="btn ghost" data-a="peek">Look at table</button><button class="btn" data-a="yn" data-v="0">${esc(req.no)}</button><button class="btn primary" data-a="yn" data-v="1">${esc(req.yes)}</button></div></div></div>`;
+  if (req.t === 'info') return `<div class="scrim"><div class="sheet" role="dialog"><h3>${esc(req.title)}</h3><div class="grid">${req.cards.map(c => cardHTML(c[0], c[1])).join('') || '<span class="muted">No cards.</span>'}</div><div class="actions"><button class="btn primary" data-a="infook">OK</button></div></div></div>`;
+  const n = S.pk.length, ok = n >= req.min && n <= req.max;
+  const items = req.cards.map(c => {
+    const on = S.pk.includes(c[0]);
+    if (c.length > 2) { // rule
+      const dur = c[2] < 0 ? '∞' : c[2];
+      return `<button class="tile t-rule${c[3] ? ' prot' : ''}" data-a="pk" data-id="${esc(c[0])}" style="${on ? 'box-shadow:0 0 0 3px var(--brass)' : ''};width:120px"><b>${esc(D[c[1]] ? D[c[1]].n : '?')}</b><span class="meta"><span>${c[4] != null ? esc((currentView().p[c[4]] || {}).nm || '') : ''}</span><span class="dur">${dur}</span></span></button>`;
+    }
+    return cardHTML(c[0], c[1], { act: 'pk', sel: on });
+  }).join('');
+  const hint = req.min === req.max ? `Choose ${req.min}.` : req.min === 0 ? `Choose up to ${req.max}.` : `Choose ${req.min} to ${req.max}.`;
+  return `<div class="scrim"><div class="sheet" role="dialog"><h3>${esc(req.title)}</h3><span class="muted">${hint}</span><div class="grid">${items}</div>
+   <div class="actions"><button class="btn ghost" data-a="peek">Look at table</button><button class="btn primary" data-a="pkok" ${ok ? '' : 'disabled'}>Confirm${req.max > 1 || req.min === 0 ? ` (${n})` : ''}</button></div></div></div>`;
+}
+function sheetHTML(v, req) {
+  const sh = S.sheet;
+  const close = `<button class="btn" data-a="close">Close</button>`;
+  if (sh.kind === 'log') {
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>Court record</h3><div class="logbox">${v.log.map(l => l.startsWith('—') ? `<div class="turnhd">${esc(l)}</div>` : `<div>${esc(l)}</div>`).join('')}</div><div class="actions">${close}</div></div></div>`;
+  }
+  if (sh.kind === 'menu') {
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>Game</h3><p class="muted">${S.mode === 'guest' || S.mode === 'host' ? `Online table ${esc(NET.code)}.` : ''} Conceding ends the game as a loss for you.</p><div class="actions">${!v.over ? '<button class="btn danger" data-a="concede">Concede</button>' : ''}<button class="btn" data-a="leave">Leave to menu</button>${close}</div></div></div>`;
+  }
+  if (sh.kind === 'atty') {
+    const p = v.p[sh.p], A = ATT[p.at]; if (!A) return '';
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><span class="eyebrow">${esc(p.nm)}’s Attorney</span><h3>${esc(A.n)} · <i>${esc(A.ep)}</i></h3><p class="quote">${esc(A.tx)}</p>${p.at === 'owen' && p.ow ? '<p class="muted">Already used this game.</p>' : ''}<div class="actions">${close}</div></div></div>`;
+  }
+  if (sh.kind === 'disc') {
+    const p = v.p[sh.p];
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>${esc(p.nm)}’s discard pile (${p.dz})</h3><span class="muted">${p.dz > p.dt.length ? `Most recent ${p.dt.length}, newest last.` : 'Newest last.'}</span><div class="grid">${p.dt.map(c => cardHTML(c[0], c[1], { act: 'peekcard', id: c[0] })).join('') || '<span class="muted">Empty.</span>'}</div><div class="actions">${close}</div></div></div>`;
+  }
+  // card detail
+  const k = sh.k, d = D[k]; if (!d) return '';
+  let extra = '', btns = '';
+  if (sh.kind === 'tile') {
+    extra = `<p class="muted">In ${esc(v.p[sh.p].nm)}’s ${d.t === 'rule' ? 'Rule' : 'Action'} Zone${sh.d != null ? ` · duration ${esc(sh.d)}` : ''}${sh.pr ? ' · protected by Sustained Ruling' : ''}.</p>`;
+  }
+  if (sh.kind === 'hand') {
+    const id = sh.id;
+    if (isNk(k) && v.fit) extra += v.fit.includes(id) ? `<p class="oks">Fits every active Rule right now.</p>` : `<p class="block">Does not fit the active Rules right now.</p>`;
+    if (req && req.t === 'main') {
+      if (d.t === 'rule') btns += req.rules.includes(id) ? `<button class="btn primary" data-a="playrule" data-id="${esc(id)}">Play Rule</button>` : `<span class="block">${esc(req.no && req.no[id] || 'Cannot be played now')}</span>`;
+      if (d.t === 'action' || d.t === 'split') btns += req.acts.includes(id) ? `<button class="btn primary" data-a="playact" data-id="${esc(id)}">Use as Action</button>` : `<span class="block">${esc(req.no && req.no[id] || 'Cannot be used now')}</span>`;
+      if (d.t === 'split') extra += `<p class="muted">Or keep it and play its ${d.f[0]}${SYM[d.f[1]]} face as your legal play.</p>`;
+    } else if (!v.over && v.cur !== v.me) extra += `<p class="muted">It is ${esc(v.p[v.cur].nm)}’s turn.</p>`;
+  }
+  return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><div class="detail">${cardHTML(sh.id, k, { big: true })}<div class="txt"><h3>${esc(d.n)}</h3>${tagsHTML(k)}<p class="quote">${esc(cardText(k))}</p>${extra}</div></div><div class="actions">${btns}${close}</div></div></div>`;
+}
+const isNk = k => D[k] && (D[k].t === 'normal' || D[k].t === 'split');
+
+// ---------- events ----------
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'name') { S.name = t.value.slice(0, 20) || 'Counsel'; lsSet('cc.name', t.value.slice(0, 20)); }
+  if (t.id === 'name2') { S.name2 = t.value.slice(0, 20) || 'Opposing Counsel'; lsSet('cc.name2', t.value.slice(0, 20)); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'joincode') joinTable(e.target.value);
+  if (e.key === 'Escape' && S.sheet) { S.sheet = null; render(); }
+});
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  if (el.dataset.a === 'close' && e.target.closest('[data-stop]') && !e.target.closest('button[data-a="close"]')) return;
+  const a = el.dataset.a, ds = el.dataset;
+  const v = S.screen === 'game' ? currentView() : null;
+  const req = v && v.req && !(S.mode === 'guest' && S.sentKey === v.gid + ':' + v.req.seq) ? v.req : null;
+  const num = x => { const n = Number(x); return isNaN(n) ? x : n; };
+  switch (a) {
+    case 'editbrief': S.editing = ds.w; S.back = S.screen; S.screen = 'brief'; break;
+    case 'setatty': { const b = S[S.editing]; b.atty = ds.v; if (deckCheck(b.atty, deckCounts(b)).errs.length && b.atty === 'calvin') b.deck = 'veteran'; break; }
+    case 'setdeck': S[S.editing].deck = ds.v; break;
+    case 'cnt': { const b = S[S.editing]; const n = Math.max(0, Math.min(3, (b.custom[ds.k] | 0) + Number(ds.d))); if (n) b.custom[ds.k] = n; else delete b.custom[ds.k]; break; }
+    case 'copypre': S[S.editing].custom = Object.assign({}, PRESETS[ds.v].c); break;
+    case 'clearcustom': S[S.editing].custom = {}; break;
+    case 'briefdone': lsSet('cc.' + S.editing, S[S.editing]); S.screen = S.back || 'menu'; break;
+    case 'rules': S.screen = 'rules'; break;
+    case 'tomenu': S.screen = 'menu'; break;
+    case 'hotsetup': S.screen = 'hotsetup'; break;
+    case 'ai': startLocal('ai'); return;
+    case 'hot': startLocal('hot'); return;
+    case 'host': openTable(); return;
+    case 'join': joinTable(ds.code); return;
+    case 'joincode': { const i = document.getElementById('joincode'); joinTable(i && i.value); return; }
+    case 'leave': leaveGame(); return;
+    case 'copyinvite': copyInvite(); return;
+    case 'reveal': S.shownPi = v ? v.me : -1; break;
+    case 'hand': {
+      const id = num(ds.id);
+      if (req && req.t === 'play') {
+        if (!req.ids.includes(id)) { const c = (v.p[v.me].h || []).find(x => x[0] === id); if (c) S.sheet = { kind: 'hand', id, k: c[1] }; break; }
+        if (S.sel.includes(id)) S.sel = S.sel.filter(x => x !== id);
+        else { if (S.sel.length >= req.n) S.sel.shift(); S.sel.push(id); }
+      } else { const c = (v.p[v.me].h || []).find(x => x[0] === id); if (c) S.sheet = { kind: 'hand', id, k: c[1] }; }
+      break;
+    }
+    case 'tile': S.sheet = { kind: 'tile', id: num(ds.id), k: ds.k, p: Number(ds.p), d: ds.d, pr: ds.pr === '1' }; break;
+    case 'pilecard': case 'peekcard': { const c = findViewCard(v, num(ds.id)); if (c) S.sheet = { kind: 'card', id: c[0], k: c[1] }; break; }
+    case 'attyinfo': S.sheet = { kind: 'atty', p: Number(ds.p) }; break;
+    case 'disc': S.sheet = { kind: 'disc', p: Number(ds.p) }; break;
+    case 'log': S.sheet = { kind: 'log' }; break;
+    case 'gamemenu': S.sheet = { kind: 'menu' }; break;
+    case 'close': S.sheet = null; break;
+    case 'concede': concede(); break;
+    case 'playrule': respond({ a: 'rule', id: num(ds.id) }); return;
+    case 'playact': respond({ a: 'act', id: num(ds.id) }); return;
+    case 'useatty': respond({ a: 'atty' }); return;
+    case 'amnesty': respond({ a: 'amnesty' }); return;
+    case 'toplay':
+      if (v && v.ok === false && !S.confirmLose) { S.confirmLose = true; toast('You have no legal play. Going to the Play Phase now loses the game.'); break; }
+      respond({ a: 'play' }); return;
+    case 'makeplay': if (req && S.sel.length === req.n) respond({ ids: S.sel.slice() }); return;
+    case 'pk': {
+      if (!req || req.t !== 'pick') break;
+      const id = num(ds.id);
+      if (S.pk.includes(id)) S.pk = S.pk.filter(x => x !== id);
+      else { if (S.pk.length >= req.max) S.pk.shift(); S.pk.push(id); }
+      break;
+    }
+    case 'pkok': if (req && req.t === 'pick') respond({ ids: S.pk.slice() }); return;
+    case 'yn': respond({ v: ds.v === '1' }); return;
+    case 'infook': respond({ ok: 1 }); return;
+    case 'peek': S.peek = true; break;
+    case 'unpeek': S.peek = false; break;
+    case 'rematch':
+      if (S.mode === 'host') { if (NET.guestCfg) { startOnline(); return; } }
+      else { startLocal(S.lastLocal || 'ai'); return; }
+      break;
+  }
+  render();
+});
+function findViewCard(v, id) {
+  if (!v) return null;
+  for (const c of v.pile) if (c[0] === id) return c;
+  for (const p of v.p) for (const c of p.dt) if (c[0] === id) return c;
+  return null;
+}
+render();
+initRoom();
+</script>
+</body></html>
