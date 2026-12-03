@@ -203,8 +203,9 @@ input[type=text],select{background:var(--wood2);border:1px solid var(--brass-dim
   #app:has(.gamewrap){max-width:1200px}
   .gamewrap{display:flex;gap:14px;align-items:flex-start}
   .gamewrap .game{flex:1;min-width:0}
+  .gamewrap.effhide .effside{display:none}
   .effside{display:flex;flex-direction:column;gap:8px;width:340px;flex:none;height:calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));overflow:auto;padding:10px 4px 10px 0}
-  .effbtn{display:none}
+  .effbtn.on{background:var(--brass);color:var(--ink)}
 }
 @media (max-width:420px){
   .card{width:62px;height:90px}.card .nm{font-size:10.5px}.card .mid{font-size:26px}

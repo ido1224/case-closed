@@ -13,6 +13,7 @@ const S = {
   name2: lsGet('cc.name2', '') || 'Opposing Counsel',
   brief: lsGet('cc.brief', null) || defBrief(),
   brief2: lsGet('cc.brief2', null) || { atty: 'marcus', deck: 'lockdown', custom: Object.assign({}, PRESETS.lockdown.c) },
+  effSide: lsGet('cc.effSide', true) !== false,
   editing: 'brief', sel: [], sheet: null, pk: [], pkSeq: -1, peek: false, shownPi: -1, confirmLose: false,
   remote: null, netMsg: '', sentKey: '', roomState: 'loading', tables: [], guestHere: true, toast: '', back: 'menu',
 };
@@ -449,7 +450,7 @@ function gameHTML() {
   const bench = `<section class="bench"><div class="turnline"><span>Turn ${v.turn} · ${esc(PHASE[v.ph] || '')}</span><span>${esc(turnName)}</span></div>
     <div class="benchrow"><div class="pile">${top ? cardHTML(top[0], top[1], { act: 'pilecard' }) : '<div class="card back"></div>'}<span class="count">Pile ${v.pc}</span></div>
     <div class="law"><span class="lbl">A legal play must be</span><div class="chips">${chips}${mods.map(m => `<span class="chip mod">${esc(m)}</span>`).join('')}</div></div></div>
-    <button class="effbtn" data-a="effects">In effect · ${effectsCount(v)}</button>
+    <button class="effbtn${S.effSide ? ' on' : ''}" data-a="effects" aria-pressed="${S.effSide}">In effect · ${effectsCount(v)}</button>
     <button class="lastlog" data-a="log" aria-label="Open the court record">${v.log.slice(-3).map(l => `<span>${esc(l)}</span>`).join('')}</button></section>`;
   // hand
   const fit = new Set(v.fit || []);
@@ -480,7 +481,7 @@ function gameHTML() {
     over += `<div class="verdict"><div class="card-v"><span class="eyebrow" style="color:var(--red)">Verdict</span><h2>${esc(title)}</h2><p>${esc(v.why)}</p><div class="row" style="justify-content:center">${S.mode !== 'guest' && w >= 0 ? '<button class="btn primary" data-a="rematch">Rematch</button>' : ''}<button class="btn" data-a="log">Court record</button><button class="btn" data-a="leave">Main menu</button></div>${S.mode === 'guest' ? '<p class="muted" style="font-size:13px">The host can start a rematch.</p>' : ''}</div></div>`;
   }
   const banner = (S.mode === 'guest' && S.netMsg) || (S.mode === 'host' && !S.guestHere && !v.over) ? `<div class="note" style="color:var(--brass)">${esc(S.mode === 'guest' ? S.netMsg : 'Your opponent disconnected. Waiting for them to reconnect…')}</div>` : '';
-  return `<div class="gamewrap"><div class="game">${banner}${seat(op, 1 - meI, false)}${zones(op, 1 - meI)}${bench}${zones(me, meI)}${seat(me, meI, true)}<div class="hand" aria-label="Your hand">${hand || '<span class="muted">Your hand is empty.</span>'}</div><div class="bar">${bar}</div></div><aside class="effside" aria-label="In effect"><span class="eyebrow">In effect</span>${effectsHTML(v)}</aside></div>${over}`;
+  return `<div class="gamewrap${S.effSide ? '' : ' effhide'}"><div class="game">${banner}${seat(op, 1 - meI, false)}${zones(op, 1 - meI)}${bench}${zones(me, meI)}${seat(me, meI, true)}<div class="hand" aria-label="Your hand">${hand || '<span class="muted">Your hand is empty.</span>'}</div><div class="bar">${bar}</div></div><aside class="effside" aria-label="In effect"><span class="eyebrow">In effect</span>${effectsHTML(v)}</aside></div>${over}`;
 }
 // ---------- "In effect" panel: every Rule, Split Action, Action and turn modifier currently in play ----------
 function effectsCount(v) { return v.p[0].r.length + v.p[1].r.length + v.p[0].a.length + v.p[1].a.length + turnMods(v).length; }
@@ -636,7 +637,10 @@ document.addEventListener('click', e => {
     case 'attyinfo': S.sheet = { kind: 'atty', p: Number(ds.p) }; break;
     case 'disc': S.sheet = { kind: 'disc', p: Number(ds.p) }; break;
     case 'log': S.sheet = { kind: 'log' }; break;
-    case 'effects': S.sheet = { kind: 'effects' }; break;
+    case 'effects':
+      if (matchMedia('(min-width:1080px)').matches) { S.effSide = !S.effSide; lsSet('cc.effSide', S.effSide); }
+      else S.sheet = { kind: 'effects' };
+      break;
     case 'gamemenu': S.sheet = { kind: 'menu' }; break;
     case 'close': S.sheet = null; break;
     case 'concede': concede(); break;
