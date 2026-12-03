@@ -20,7 +20,19 @@ const NET = { peer: null, conn: null, role: null, code: null, tok: null, guestTo
 
 function deckCounts(b) { return b.deck === 'custom' ? b.custom : (PRESETS[b.deck] ? PRESETS[b.deck].c : PRESETS.balanced.c); }
 function briefCheck(b) { return deckCheck(b.atty, deckCounts(b)); }
-function deckName(b) { return b.deck === 'custom' ? 'Custom deck' : PRESETS[b.deck].n; }
+function deckName(b) { return b.deck === 'custom' ? (b.customName || 'Custom deck') : PRESETS[b.deck].n; }
+// Saved custom decks live in this browser: [{ n: name, c: counts }]
+const savedDecks = () => { const a = lsGet('cc.decks', []); return Array.isArray(a) ? a.filter(x => x && typeof x.n === 'string' && x.c && typeof x.c === 'object') : []; };
+const ccount = c => Object.values(c).reduce((a, n) => a + (n | 0), 0);
+function saveDeck(b) {
+  const name = String(b.customName || '').trim().slice(0, 30);
+  if (!name) { toast('Give your deck a name first.'); return; }
+  const list = savedDecks(), ix = list.findIndex(x => x.n.toLowerCase() === name.toLowerCase());
+  const entry = { n: name, c: Object.assign({}, b.custom) };
+  if (ix >= 0) list[ix] = entry; else list.push(entry);
+  lsSet('cc.decks', list); b.customName = name;
+  toast(ix >= 0 ? `Updated “${name}”.` : `Saved “${name}” in this browser.`);
+}
 function toast(t) { S.toast = t; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = ''; render(); }, 2600); }
 const randCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
 
@@ -347,7 +359,10 @@ function briefHTML() {
   const pres = Object.keys(PRESETS).map(p => {
     const bad = deckCheck(b.atty, PRESETS[p].c).errs.length;
     return `<button class="preset${b.deck === p ? ' on' : ''}" data-a="setdeck" data-v="${p}" ${bad ? 'disabled' : ''}><b>${esc(PRESETS[p].n)}</b><span>${esc(PRESETS[p].d)}</span></button>`;
-  }).join('') + `<button class="preset${b.deck === 'custom' ? ' on' : ''}" data-a="setdeck" data-v="custom"><b>Custom deck</b><span>Pick every card yourself below.</span></button>`;
+  }).join('') + savedDecks().map((x, i) => {
+    const bad = deckCheck(b.atty, x.c).errs.length, on = b.deck === 'custom' && b.customName === x.n;
+    return `<button class="preset${on ? ' on' : ''}" data-a="loaddeck" data-i="${i}" ${bad ? 'disabled' : ''}><b>${esc(x.n)}</b><span>Your saved deck · ${32 + ccount(x.c)} cards</span></button>`;
+  }).join('') + `<button class="preset${b.deck === 'custom' && !savedDecks().some(x => x.n === b.customName) ? ' on' : ''}" data-a="newcustom"><b>New custom deck</b><span>Pick every card yourself below.</span></button>`;
   let builder = '';
   if (b.deck === 'custom') {
     const color = { rule: 'var(--rule)', split: 'var(--split)', action: 'var(--act)' };
@@ -359,7 +374,10 @@ function briefHTML() {
       }).join('');
       return `<h3 class="eyebrow" style="margin-top:8px">${t === 'rule' ? 'Rule cards' : t === 'split' ? 'Split Action cards' : 'Non-Split Action cards'}</h3>${rows}`;
     }).join('');
-    builder = `<section class="panel"><div class="row" style="justify-content:space-between"><h2>Custom deck</h2><div class="row"><span class="muted">Copy from</span>${Object.keys(PRESETS).map(p => `<button class="btn sm" data-a="copypre" data-v="${p}">${esc(PRESETS[p].n)}</button>`).join('')}<button class="btn sm ghost" data-a="clearcustom">Clear</button></div></div>
+    const saved = savedDecks();
+    builder = `<section class="panel"><div class="row"><input type="text" id="deckname" maxlength="30" placeholder="Name this deck" value="${esc(b.customName || '')}" style="flex:1;min-width:140px" aria-label="Deck name"><button class="btn primary" data-a="savedeck">Save deck</button>${saved.some(x => x.n === b.customName) ? `<button class="btn ghost" data-a="deldeck">Delete</button>` : ''}</div>
+      <p class="muted" style="margin:0">Saved decks stay in this browser and show up under <b>Choose your deck</b>. Saving with the same name updates it.</p></section>
+      <section class="panel"><div class="row" style="justify-content:space-between"><h2>${esc(b.customName || 'Custom deck')}</h2><div class="row"><span class="muted">Copy from</span>${Object.keys(PRESETS).map(p => `<button class="btn sm" data-a="copypre" data-v="${p}">${esc(PRESETS[p].n)}</button>`).join('')}<button class="btn sm ghost" data-a="clearcustom">Clear</button></div></div>
       <p class="muted" style="margin:0">All 32 Normal cards (1–8 in every suit) are always included. Add 8 to 28 more, at most 3 of each.</p><div class="builder">${groups}</div></section>`;
   }
   return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="briefdone">‹ Back</button><span class="eyebrow">${key === 'brief2' ? 'Player 2’s brief' : 'Your brief'}</span></div>
@@ -387,6 +405,7 @@ function rulesHTML() {
   <div class="rules-doc">
   <h3>Two ways to win</h3><ul><li><b>Deck-Out.</b> If your deck is empty at your End Phase, you win at once.</li><li><b>Restriction.</b> If a player has no legal play in their Play Phase, they lose at once.</li></ul>
   <h3>Your brief</h3><p>Pick one Attorney (a leader with a power that is always in play) and a deck: all 32 Normal cards (1–8 in ♠ ♥ ♣ ♦) plus 8–28 Rule and Action cards, max 3 copies each. Both players start with 6 cards.</p>
+  <h3>Mulligan</h3><p>After seeing your opening hand you may shuffle up to 3 cards back into your deck, then draw the same number. The opening player decides first.</p>
   <h3>Each turn</h3><ul>
    <li><b>Start.</b> Every Rule’s duration ticks down by 1, on both sides. Rules that reach 0 expire. Your lingering Actions clear.</li>
    <li><b>Main.</b> Play any number of Rules (max 4 in your Rule Zone, no duplicates) and an Action if your Action Zone has room (1 slot, Calvin 2).</li>
@@ -518,6 +537,7 @@ const isNk = k => D[k] && (D[k].t === 'normal' || D[k].t === 'split');
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'name') { S.name = t.value.slice(0, 20) || 'Counsel'; lsSet('cc.name', t.value.slice(0, 20)); }
+  if (t.id === 'deckname' && S.screen === 'brief') { S[S.editing].customName = t.value.slice(0, 30); }
   if (t.id === 'name2') { S.name2 = t.value.slice(0, 20) || 'Opposing Counsel'; lsSet('cc.name2', t.value.slice(0, 20)); }
 });
 document.addEventListener('keydown', e => {
@@ -536,6 +556,14 @@ document.addEventListener('click', e => {
     case 'editbrief': S.editing = ds.w; S.back = S.screen; S.screen = 'brief'; break;
     case 'setatty': { const b = S[S.editing]; b.atty = ds.v; if (deckCheck(b.atty, deckCounts(b)).errs.length && b.atty === 'calvin') b.deck = 'veteran'; break; }
     case 'setdeck': S[S.editing].deck = ds.v; break;
+    case 'newcustom': { const b = S[S.editing]; if (b.deck !== 'custom' || savedDecks().some(x => x.n === b.customName)) { b.custom = {}; b.customName = ''; } b.deck = 'custom'; break; }
+    case 'loaddeck': { const x = savedDecks()[Number(ds.i)]; if (x) { const b = S[S.editing]; b.deck = 'custom'; b.custom = Object.assign({}, x.c); b.customName = x.n; } break; }
+    case 'savedeck': saveDeck(S[S.editing]); break;
+    case 'deldeck': {
+      const b = S[S.editing];
+      if (S.delArm !== b.customName) { S.delArm = b.customName; toast(`Tap Delete again to remove “${b.customName}”.`); return; }
+      lsSet('cc.decks', savedDecks().filter(x => x.n !== b.customName)); toast(`Deleted “${b.customName}”.`); S.delArm = null; break;
+    }
     case 'cnt': { const b = S[S.editing]; const n = Math.max(0, Math.min(3, (b.custom[ds.k] | 0) + Number(ds.d))); if (n) b.custom[ds.k] = n; else delete b.custom[ds.k]; break; }
     case 'copypre': S[S.editing].custom = Object.assign({}, PRESETS[ds.v].c); break;
     case 'clearcustom': S[S.editing].custom = {}; break;

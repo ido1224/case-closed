@@ -323,6 +323,8 @@ function amnestyOption(p) { return ruleActive('amnesty') && !G.tf.ignSuit && p.h
 async function runGame() {
   try {
     for (const p of G.players) { p.hand.push(...p.deck.splice(0, 6)); }
+    L(`${G.players[G.cur].nm} will open. Both players may mulligan.`);
+    for (const p of [G.players[G.cur], G.players[1 - G.cur]]) await mulligan(p);
     L(`Court is in session. ${G.players[G.cur].nm} opens.`);
     while (!G.over) {
       await takeTurn(G.players[G.cur]);
@@ -332,6 +334,15 @@ async function runGame() {
     if (e !== ABORT) { console.error(e); L('Engine error: ' + (e && e.message)); G.over = true; G.reason = 'The game stopped because of an error.'; }
   }
   HOOK.change();
+}
+// Opening mulligan: shuffle up to 3 cards back into the deck, then draw that many (no draw effects apply).
+async function mulligan(p) {
+  const cards = await pickCards(p, p.hand, 0, 3, 'mulligan', 'Mulligan: choose up to 3 cards to shuffle back into your deck. You draw the same number. Confirm with nothing chosen to keep your hand.');
+  if (!cards.length) { L(`${p.nm} keeps their hand.`); return; }
+  for (const c of cards) { p.hand.splice(p.hand.indexOf(c), 1); p.deck.push(c); }
+  shuffle(p.deck);
+  p.hand.push(...p.deck.splice(0, cards.length));
+  L(`${p.nm} mulligans ${cards.length} card${cards.length > 1 ? 's' : ''}.`);
 }
 async function takeTurn(p) {
   G.turnNo++; G.tf = freshTF(); G.phase = 'start';
@@ -723,6 +734,12 @@ function aiPick(p, req) {
   }
   items.sort((a, b) => score(b) - score(a));
   let n = req.max;
+  if (req.why === 'mulligan') { // keep a mix: throw back extra Normal cards when the hand has fewer than 2 Rule/Action cards
+    const nn = p.hand.filter(c => D[c.k].t !== 'normal').length;
+    const extraNormals = p.hand.length - nn - 4;
+    const ix = p.hand.filter(c => D[c.k].t === 'normal').sort((a, b) => Math.abs(fv(a) - 4.5) - Math.abs(fv(b) - 4.5)).slice(0, nn < 2 ? Math.max(0, Math.min(3, extraNormals)) : 0).map(c => c.id);
+    return { ids: ix };
+  }
   if (req.why === 'opensess' || req.why === 'retrial') n = req.why === 'opensess' ? (keepVal(items[0].c, p) < 1.4 ? 1 : 0) : 0;
   if (req.why === 'ownremove' && req.min === 0) n = items.filter(it => { const r = ruleOf(it.x[0]); return r && r.d != null && r.d <= 2; }).length; // plea
   n = Math.max(req.min, Math.min(req.max, n));
