@@ -1048,6 +1048,45 @@ function saveDeck(b) {
   lsSet('cc.decks', list); b.customName = name;
   toast(ix >= 0 ? `Updated “${name}”.` : `Saved “${name}” in this browser.`);
 }
+// Deck share codes: base64url of "name|key:n,key:n". Links look like …/#deck-CODE
+function deckEncode(name, counts) {
+  const body = String(name || '').replace(/\|/g, '/').slice(0, 30) + '|' + Object.keys(counts).filter(k => counts[k] | 0).map(k => k + ':' + (counts[k] | 0)).join(',');
+  return btoa(String.fromCharCode(...new TextEncoder().encode(body))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function deckDecode(text) {
+  try {
+    let code = String(text || '').trim();
+    const m = code.match(/deck-([A-Za-z0-9_-]+)/); if (m) code = m[1];
+    if (!/^[A-Za-z0-9_-]{4,}$/.test(code)) return null;
+    const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
+    const body = new TextDecoder().decode(Uint8Array.from(bin, ch => ch.charCodeAt(0)));
+    const bar = body.indexOf('|'); if (bar < 0) return null;
+    const c = {};
+    for (const part of body.slice(bar + 1).split(',')) {
+      const [k, n] = part.split(':');
+      if (NONNORMAL.includes(k)) { const v = Math.max(0, Math.min(3, n | 0)); if (v) c[k] = v; }
+    }
+    if (!Object.keys(c).length) return null;
+    return { n: body.slice(0, bar).trim().slice(0, 30) || 'Shared deck', c };
+  } catch (e) { return null; }
+}
+function deckLink(name, counts) { return location.origin + location.pathname + '#deck-' + deckEncode(name, counts); }
+function shareDeck(b) {
+  const name = String(b.customName || '').trim() || 'Custom deck';
+  const link = deckLink(name, b.custom);
+  if (navigator.share && matchMedia('(pointer:coarse)').matches) { navigator.share({ title: 'Case Closed deck: ' + name, text: `My Case Closed deck “${name}”. Open the link to add it to your decks:`, url: link }).catch(() => { }); return; }
+  try { navigator.clipboard.writeText(link).then(() => toast(`Link to “${name}” copied. Send it to any device or friend.`), () => toast(link)); } catch (e) { toast(link); }
+}
+function importDeck(x) {
+  const list = savedDecks(), same = c => JSON.stringify(Object.entries(c).sort()) === JSON.stringify(Object.entries(x.c).sort());
+  let name = x.n;
+  const dup = list.find(d => d.n.toLowerCase() === name.toLowerCase());
+  if (dup && same(dup.c)) { toast(`You already have “${name}”.`); return dup.n; }
+  for (let i = 2; list.some(d => d.n.toLowerCase() === name.toLowerCase()); i++) name = `${x.n.slice(0, 25)} (${i})`;
+  list.push({ n: name, c: Object.assign({}, x.c) }); lsSet('cc.decks', list);
+  toast(`Added “${name}” to your decks.`);
+  return name;
+}
 function toast(t) { S.toast = t; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = ''; render(); }, 2600); }
 const randCode = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
 
@@ -1154,8 +1193,19 @@ function initRoom() {
   S.roomState = typeof mqtt !== 'undefined' ? 'ok' : 'none';
   const m = (location.hash || '').match(/^#join-([A-Za-z0-9]{4,6})$/);
   if (m) S.invite = m[1].toUpperCase();
+  readDeckHash();
   render();
 }
+function readDeckHash() {
+  const dk = (location.hash || '').match(/^#(deck-[A-Za-z0-9_-]+)$/);
+  if (!dk) return;
+  S.incoming = deckDecode(dk[1]);
+  try { history.replaceState(null, '', location.pathname); } catch (e) { }
+  if (!S.incoming) toast('That deck link is broken or incomplete.');
+  else if (S.screen !== 'game') S.screen = 'menu';
+  render();
+}
+window.addEventListener('hashchange', readDeckHash);
 function inviteLink(code) { return location.origin + location.pathname + '#join-' + code; }
 const enc = o => JSON.stringify(o);
 function dec(p) { try { const s = typeof p === 'string' ? p : new TextDecoder().decode(p); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
@@ -1354,9 +1404,10 @@ function menuHTML() {
       <div class="row"><input type="text" id="joincode" maxlength="6" placeholder="ABCD" value="${esc(S.invite || '')}" style="max-width:120px;text-transform:uppercase" aria-label="Table code"><button class="btn${S.invite ? ' primary' : ''}" data-a="joincode">Join table</button></div>
       <p class="note">No accounts needed. Whoever opens the table keeps this page open while you play.</p>`;
   const invite = S.invite ? `<section class="panel" style="border-color:var(--brass)"><span class="eyebrow">You are invited</span><h2>Table ${esc(S.invite)}</h2><p class="muted" style="margin:0">Set your name and brief below if you like, then join.</p><div class="row"><button class="btn primary" data-a="join" data-code="${esc(S.invite)}">Join table ${esc(S.invite)}</button></div></section>` : '';
+  const inc = S.incoming ? `<section class="panel" style="border-color:var(--brass)"><span class="eyebrow">A deck was shared with you</span><h2>${esc(S.incoming.n)}</h2><p class="muted" style="margin:0">${32 + ccount(S.incoming.c)} cards · ${Object.keys(S.incoming.c).map(k => esc(D[k].n) + (S.incoming.c[k] > 1 ? ' ×' + S.incoming.c[k] : '')).join(', ')}</p><div class="row"><button class="btn primary" data-a="takedeck">Add to my decks</button><button class="btn" data-a="usedeck">Add and use it</button><button class="btn ghost" data-a="dropdeck">No thanks</button></div></section>` : '';
   return `<div class="menu">
   <div class="crest"><span class="eyebrow">The court is now in session</span><h1>CASE <em>Closed</em></h1><p>A two-player duel of counsel. Play Rules that bind both sides, then make a legal play every turn. Empty your deck first, or leave your rival with nothing legal to play.</p></div>
-  ${invite}<section class="panel"><label class="eyebrow" for="name">Your name</label><input type="text" id="name" maxlength="20" value="${esc(S.name)}"></section>
+  ${invite}${inc}<section class="panel"><label class="eyebrow" for="name">Your name</label><input type="text" id="name" maxlength="20" value="${esc(S.name)}"></section>
   <section class="panel"><div class="brief-sum"><div><span class="eyebrow">Your brief</span><h2>${esc(A.n)}</h2><div class="muted">${esc(A.ep)} · ${esc(deckName(b))} · ${c.size} cards</div></div><button class="btn" data-a="editbrief" data-w="brief">Change brief</button></div>
    ${c.errs.length ? `<div class="errs">${esc(c.errs.join(' · '))}</div>` : ''}</section>
   <section class="panel"><h2>Play</h2><div class="modes">
@@ -1390,14 +1441,15 @@ function briefHTML() {
       return `<h3 class="eyebrow" style="margin-top:8px">${t === 'rule' ? 'Rule cards' : t === 'split' ? 'Split Action cards' : 'Non-Split Action cards'}</h3>${rows}`;
     }).join('');
     const saved = savedDecks();
-    builder = `<section class="panel"><div class="row"><input type="text" id="deckname" maxlength="30" placeholder="Name this deck" value="${esc(b.customName || '')}" style="flex:1;min-width:140px" aria-label="Deck name"><button class="btn primary" data-a="savedeck">Save deck</button>${saved.some(x => x.n === b.customName) ? `<button class="btn ghost" data-a="deldeck">Delete</button>` : ''}</div>
-      <p class="muted" style="margin:0">Saved decks stay in this browser and show up under <b>Choose your deck</b>. Saving with the same name updates it.</p></section>
+    builder = `<section class="panel"><div class="row"><input type="text" id="deckname" maxlength="30" placeholder="Name this deck" value="${esc(b.customName || '')}" style="flex:1;min-width:140px" aria-label="Deck name"><button class="btn primary" data-a="savedeck">Save deck</button><button class="btn" data-a="sharedeck">Share</button>${saved.some(x => x.n === b.customName) ? `<button class="btn ghost" data-a="deldeck">Delete</button>` : ''}</div>
+      <p class="muted" style="margin:0">Saved decks stay in this browser and show up under <b>Choose your deck</b>. Saving with the same name updates it. <b>Share</b> gives you a link that adds this deck on any device.</p></section>
       <section class="panel"><div class="row" style="justify-content:space-between"><h2>${esc(b.customName || 'Custom deck')}</h2><div class="row"><span class="muted">Copy from</span>${Object.keys(PRESETS).map(p => `<button class="btn sm" data-a="copypre" data-v="${p}">${esc(PRESETS[p].n)}</button>`).join('')}<button class="btn sm ghost" data-a="clearcustom">Clear</button></div></div>
       <p class="muted" style="margin:0">All 32 Normal cards (1–8 in every suit) are always included. Add 8 to 28 more, at most 3 of each.</p><div class="builder">${groups}</div></section>`;
   }
   return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="briefdone">‹ Back</button><span class="eyebrow">${key === 'brief2' ? 'Player 2’s brief' : 'Your brief'}</span></div>
    <section class="panel"><h2>Choose your Attorney</h2><div class="attys">${attys}</div></section>
-   <section class="panel"><h2>Choose your deck</h2><div class="presets">${pres}</div></section>
+   <section class="panel"><h2>Choose your deck</h2><div class="presets">${pres}</div>
+     <div class="row"><input type="text" id="importdeck" placeholder="Paste a deck link or code" style="flex:1;min-width:160px" aria-label="Deck link or code"><button class="btn" data-a="importdeck">Import</button></div></section>
    ${builder}
    <div class="valid"><div><b>${c.size} cards</b> <span class="muted">· ${c.nn} non-Normal</span><div class="${c.errs.length ? 'errs' : 'oks'}">${c.errs.length ? esc(c.errs.join(' · ')) : 'Deck is legal.'}</div></div><button class="btn primary" data-a="briefdone">Done</button></div></div>`;
 }
@@ -1600,6 +1652,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'joincode') joinTable(e.target.value);
+  if (e.key === 'Enter' && e.target.id === 'importdeck') { const b = document.querySelector('[data-a=importdeck]'); if (b) b.click(); }
   if (e.key === 'Escape' && S.sheet) { S.sheet = null; render(); }
 });
 document.addEventListener('click', e => {
@@ -1617,6 +1670,19 @@ document.addEventListener('click', e => {
     case 'newcustom': { const b = S[S.editing]; if (b.deck !== 'custom' || savedDecks().some(x => x.n === b.customName)) { b.custom = {}; b.customName = ''; } b.deck = 'custom'; break; }
     case 'loaddeck': { const x = savedDecks()[Number(ds.i)]; if (x) { const b = S[S.editing]; b.deck = 'custom'; b.custom = Object.assign({}, x.c); b.customName = x.n; } break; }
     case 'savedeck': saveDeck(S[S.editing]); break;
+    case 'sharedeck': { const b = S[S.editing]; if (!ccount(b.custom)) { toast('Add some cards first.'); return; } shareDeck(b); return; }
+    case 'importdeck': {
+      const i = document.getElementById('importdeck'), x = deckDecode(i && i.value);
+      if (!x) { toast('That is not a deck link or code.'); return; }
+      const name = importDeck(x), b = S[S.editing]; b.deck = 'custom'; b.custom = Object.assign({}, x.c); b.customName = name; break;
+    }
+    case 'takedeck': case 'usedeck': {
+      const x = S.incoming; S.incoming = null; if (!x) break;
+      const name = importDeck(x);
+      if (a === 'usedeck') { S.brief.deck = 'custom'; S.brief.custom = Object.assign({}, x.c); S.brief.customName = name; lsSet('cc.brief', S.brief); }
+      break;
+    }
+    case 'dropdeck': S.incoming = null; break;
     case 'deldeck': {
       const b = S[S.editing];
       if (S.delArm !== b.customName) { S.delArm = b.customName; toast(`Tap Delete again to remove “${b.customName}”.`); return; }
