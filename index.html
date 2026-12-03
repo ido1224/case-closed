@@ -1048,12 +1048,31 @@ function saveDeck(b) {
   lsSet('cc.decks', list); b.customName = name;
   toast(ix >= 0 ? `Updated “${name}”.` : `Saved “${name}” in this browser.`);
 }
-// Deck share codes: base64url of "name|key:n,key:n". Links look like …/#deck-CODE
-function deckEncode(name, counts) {
-  const body = String(name || '').replace(/\|/g, '/').slice(0, 30) + '|' + Object.keys(counts).filter(k => counts[k] | 0).map(k => k + ':' + (counts[k] | 0)).join(',');
-  return btoa(String.fromCharCode(...new TextEncoder().encode(body))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// Short deck codes: "[Deck name] CC1-xxxxxxxxxxxxxxxxxx". 2 bits per card (0-3 copies) in NONNORMAL order.
+// NONNORMAL order must stay append-only, or old codes would decode to the wrong cards.
+const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function deckText(name, counts) {
+  const bytes = new Uint8Array(Math.ceil(NONNORMAL.length / 4));
+  NONNORMAL.forEach((k, i) => { bytes[i >> 2] |= (Math.min(3, counts[k] | 0)) << ((i & 3) * 2); });
+  return `[${String(name || 'Custom deck').replace(/[[\]]/g, '').trim()}] CC1-${b64u(bytes)}`;
 }
 function deckDecode(text) {
+  text = String(text || '');
+  const m = text.match(/CC1-([A-Za-z0-9_-]{4,})/);
+  if (m) {
+    try {
+      const bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+      const c = {};
+      NONNORMAL.forEach((k, i) => { const v = i >> 2 < bin.length ? (bin.charCodeAt(i >> 2) >> ((i & 3) * 2)) & 3 : 0; if (v) c[k] = v; });
+      if (!Object.keys(c).length) return null;
+      const pre = text.slice(0, m.index), br = pre.match(/\[([^[\]]*)\]\s*$/);
+      const name = (br ? br[1] : pre.split('\n').pop().replace(/[\s·:\-–]+$/, '')).trim().slice(0, 30);
+      return { n: name || 'Shared deck', c };
+    } catch (e) { return null; }
+  }
+  return deckDecodeLink(text);
+}
+function deckDecodeLink(text) { // older #deck- links
   try {
     let code = String(text || '').trim();
     const m = code.match(/deck-([A-Za-z0-9_-]+)/); if (m) code = m[1];
@@ -1070,12 +1089,11 @@ function deckDecode(text) {
     return { n: body.slice(0, bar).trim().slice(0, 30) || 'Shared deck', c };
   } catch (e) { return null; }
 }
-function deckLink(name, counts) { return location.origin + location.pathname + '#deck-' + deckEncode(name, counts); }
 function shareDeck(b) {
   const name = String(b.customName || '').trim() || 'Custom deck';
-  const link = deckLink(name, b.custom);
-  if (navigator.share && matchMedia('(pointer:coarse)').matches) { navigator.share({ title: 'Case Closed deck: ' + name, text: `My Case Closed deck “${name}”. Open the link to add it to your decks:`, url: link }).catch(() => { }); return; }
-  try { navigator.clipboard.writeText(link).then(() => toast(`Link to “${name}” copied. Send it to any device or friend.`), () => toast(link)); } catch (e) { toast(link); }
+  const text = deckText(name, b.custom);
+  const show = () => { S.shareText = text; render(); };
+  try { navigator.clipboard.writeText(text).then(() => { toast('Deck code copied. Paste it anywhere.'); show(); }, show); } catch (e) { show(); }
 }
 function importDeck(x) {
   const list = savedDecks(), same = c => JSON.stringify(Object.entries(c).sort()) === JSON.stringify(Object.entries(x.c).sort());
@@ -1442,14 +1460,14 @@ function briefHTML() {
     }).join('');
     const saved = savedDecks();
     builder = `<section class="panel"><div class="row"><input type="text" id="deckname" maxlength="30" placeholder="Name this deck" value="${esc(b.customName || '')}" style="flex:1;min-width:140px" aria-label="Deck name"><button class="btn primary" data-a="savedeck">Save deck</button><button class="btn" data-a="sharedeck">Share</button>${saved.some(x => x.n === b.customName) ? `<button class="btn ghost" data-a="deldeck">Delete</button>` : ''}</div>
-      <p class="muted" style="margin:0">Saved decks stay in this browser and show up under <b>Choose your deck</b>. Saving with the same name updates it. <b>Share</b> gives you a link that adds this deck on any device.</p></section>
+      <p class="muted" style="margin:0">Saved decks stay in this browser and show up under <b>Choose your deck</b>. Saving with the same name updates it. <b>Share</b> copies a short code: paste it into the import box on any device.</p>${S.shareText ? `<input type="text" readonly id="sharetext" value="${esc(S.shareText)}" aria-label="Deck code" onfocus="this.select()">` : ''}</section>
       <section class="panel"><div class="row" style="justify-content:space-between"><h2>${esc(b.customName || 'Custom deck')}</h2><div class="row"><span class="muted">Copy from</span>${Object.keys(PRESETS).map(p => `<button class="btn sm" data-a="copypre" data-v="${p}">${esc(PRESETS[p].n)}</button>`).join('')}<button class="btn sm ghost" data-a="clearcustom">Clear</button></div></div>
       <p class="muted" style="margin:0">All 32 Normal cards (1–8 in every suit) are always included. Add 8 to 28 more, at most 3 of each.</p><div class="builder">${groups}</div></section>`;
   }
   return `<div class="page"><div class="topbar"><button class="btn ghost" data-a="briefdone">‹ Back</button><span class="eyebrow">${key === 'brief2' ? 'Player 2’s brief' : 'Your brief'}</span></div>
    <section class="panel"><h2>Choose your Attorney</h2><div class="attys">${attys}</div></section>
    <section class="panel"><h2>Choose your deck</h2><div class="presets">${pres}</div>
-     <div class="row"><input type="text" id="importdeck" placeholder="Paste a deck link or code" style="flex:1;min-width:160px" aria-label="Deck link or code"><button class="btn" data-a="importdeck">Import</button></div></section>
+     <div class="row"><input type="text" id="importdeck" placeholder="Paste a deck code" style="flex:1;min-width:160px" aria-label="Deck code"><button class="btn" data-a="importdeck">Import</button></div></section>
    ${builder}
    <div class="valid"><div><b>${c.size} cards</b> <span class="muted">· ${c.nn} non-Normal</span><div class="${c.errs.length ? 'errs' : 'oks'}">${c.errs.length ? esc(c.errs.join(' · ')) : 'Deck is legal.'}</div></div><button class="btn primary" data-a="briefdone">Done</button></div></div>`;
 }
@@ -1663,6 +1681,7 @@ document.addEventListener('click', e => {
   const v = S.screen === 'game' ? currentView() : null;
   const req = v && v.req && !(S.mode === 'guest' && S.sentKey === v.gid + ':' + v.req.seq) ? v.req : null;
   const num = x => { const n = Number(x); return isNaN(n) ? x : n; };
+  if (a !== 'sharedeck') S.shareText = null;
   switch (a) {
     case 'editbrief': S.editing = ds.w; S.back = S.screen; S.screen = 'brief'; break;
     case 'setatty': { const b = S[S.editing]; b.atty = ds.v; if (deckCheck(b.atty, deckCounts(b)).errs.length && b.atty === 'calvin') b.deck = 'veteran'; break; }
@@ -1673,7 +1692,7 @@ document.addEventListener('click', e => {
     case 'sharedeck': { const b = S[S.editing]; if (!ccount(b.custom)) { toast('Add some cards first.'); return; } shareDeck(b); return; }
     case 'importdeck': {
       const i = document.getElementById('importdeck'), x = deckDecode(i && i.value);
-      if (!x) { toast('That is not a deck link or code.'); return; }
+      if (!x) { toast('That is not a deck code. It should contain CC1-…'); return; }
       const name = importDeck(x), b = S[S.editing]; b.deck = 'custom'; b.custom = Object.assign({}, x.c); b.customName = name; break;
     }
     case 'takedeck': case 'usedeck': {
