@@ -449,6 +449,7 @@ function gameHTML() {
   const bench = `<section class="bench"><div class="turnline"><span>Turn ${v.turn} · ${esc(PHASE[v.ph] || '')}</span><span>${esc(turnName)}</span></div>
     <div class="benchrow"><div class="pile">${top ? cardHTML(top[0], top[1], { act: 'pilecard' }) : '<div class="card back"></div>'}<span class="count">Pile ${v.pc}</span></div>
     <div class="law"><span class="lbl">A legal play must be</span><div class="chips">${chips}${mods.map(m => `<span class="chip mod">${esc(m)}</span>`).join('')}</div></div></div>
+    <button class="effbtn" data-a="effects">In effect · ${effectsCount(v)}</button>
     <button class="lastlog" data-a="log" aria-label="Open the court record">${v.log.slice(-3).map(l => `<span>${esc(l)}</span>`).join('')}</button></section>`;
   // hand
   const fit = new Set(v.fit || []);
@@ -479,7 +480,46 @@ function gameHTML() {
     over += `<div class="verdict"><div class="card-v"><span class="eyebrow" style="color:var(--red)">Verdict</span><h2>${esc(title)}</h2><p>${esc(v.why)}</p><div class="row" style="justify-content:center">${S.mode !== 'guest' && w >= 0 ? '<button class="btn primary" data-a="rematch">Rematch</button>' : ''}<button class="btn" data-a="log">Court record</button><button class="btn" data-a="leave">Main menu</button></div>${S.mode === 'guest' ? '<p class="muted" style="font-size:13px">The host can start a rematch.</p>' : ''}</div></div>`;
   }
   const banner = (S.mode === 'guest' && S.netMsg) || (S.mode === 'host' && !S.guestHere && !v.over) ? `<div class="note" style="color:var(--brass)">${esc(S.mode === 'guest' ? S.netMsg : 'Your opponent disconnected. Waiting for them to reconnect…')}</div>` : '';
-  return `<div class="game">${banner}${seat(op, 1 - meI, false)}${zones(op, 1 - meI)}${bench}${zones(me, meI)}${seat(me, meI, true)}<div class="hand" aria-label="Your hand">${hand || '<span class="muted">Your hand is empty.</span>'}</div><div class="bar">${bar}</div></div>${over}`;
+  return `<div class="gamewrap"><div class="game">${banner}${seat(op, 1 - meI, false)}${zones(op, 1 - meI)}${bench}${zones(me, meI)}${seat(me, meI, true)}<div class="hand" aria-label="Your hand">${hand || '<span class="muted">Your hand is empty.</span>'}</div><div class="bar">${bar}</div></div><aside class="effside" aria-label="In effect"><span class="eyebrow">In effect</span>${effectsHTML(v)}</aside></div>${over}`;
+}
+// ---------- "In effect" panel: every Rule, Split Action, Action and turn modifier currently in play ----------
+function effectsCount(v) { return v.p[0].r.length + v.p[1].r.length + v.p[0].a.length + v.p[1].a.length + turnMods(v).length; }
+function turnMods(v) {
+  const out = [], who = v.p[v.cur].nm, tf = v.tf;
+  const ruleName = id => { for (const p of v.p) for (const r of p.r) if (r[0] === id) return D[r[1]].n; return 'a Rule'; };
+  for (const id of tf.ig || []) out.push(['Rule ignored', `${ruleName(id)} does not apply to ${who}’s legal play this turn (Sustained Objection).`]);
+  if (tf.v) out.push(['Value Rules ignored', `${who}’s legal play ignores every Value Rule this turn. Suit and Quantity Rules still apply.`]);
+  if (tf.s) out.push(['Suit Rules ignored', `${who} invoked Amnesty: Suit Rules do not apply to their legal play this turn.`]);
+  if (tf.q) out.push(['1 card only', `${who}’s legal play needs only 1 Normal card this turn, whatever the Quantity Rules say.`]);
+  if (tf.dj) out.push(['Double Jeopardy pending', `After ${who}’s legal play, their Action Zone clears and they return to the Main Phase for a second legal play.`]);
+  if (tf.cl) out.push(['Closing draw', `${who} draws 2 extra cards in their End Phase.`]);
+  return out;
+}
+function effectsHTML(v) {
+  const tf = v.tf, igIds = tf.ig || [];
+  const rules = [], splits = [], acts = [];
+  [v.cur, 1 - v.cur].forEach(pi => {
+    const p = v.p[pi];
+    for (const r of p.r) {
+      const d = D[r[1]]; if (!d) continue;
+      const tg = d.tags || [];
+      const off = igIds.includes(r[0]) || (tf.v && tg.includes('VALUE')) || (tf.s && tg.includes('SUIT'));
+      const meta = [r[2] < 0 ? '<span>Permanent</span>' : `<span class="${r[2] === 1 ? 'hot' : ''}">${r[2] === 1 ? 'Last turn' : r[2] + ' turns left'}</span>`];
+      if (chipFor(r[1])) meta.push(`<span>${esc(chipFor(r[1]))}</span>`);
+      if (r[3]) meta.push('<span>Protected</span>');
+      if (off) meta.push('<span>Ignored this turn</span>');
+      rules.push(`<button class="eff t-rule${off ? ' off' : ''}" data-a="tile" data-id="${esc(r[0])}" data-k="${esc(r[1])}" data-d="${r[2] < 0 ? '∞' : r[2]}" data-pr="${r[3] ? 1 : 0}" data-p="${pi}"><div class="hd"><b>${esc(d.n)}</b><span class="who">${esc(p.nm)}</span></div><div class="meta">${meta.join('')}</div><div class="tx">${esc(d.tx)}</div></button>`);
+    }
+    for (const a of p.a) {
+      const d = D[a[1]]; if (!d) continue;
+      const life = a[2] ? `Lingering · until ${p.nm}’s next turn` : (a[3] ? 'Objection · clears at end of turn' : 'Instant · clears at end of turn');
+      const html = `<button class="eff t-${d.t}" data-a="tile" data-id="${esc(a[0])}" data-k="${esc(a[1])}" data-p="${pi}"><div class="hd"><b>${esc(d.n)}</b><span class="who">${esc(p.nm)}</span></div><div class="meta"><span>${esc(life)}</span>${d.t === 'split' ? `<span>Face ${d.f[0]}${SYM[d.f[1]]}</span>` : ''}</div><div class="tx">${esc(d.tx)}</div></button>`;
+      (d.t === 'split' ? splits : acts).push(html);
+    }
+  });
+  const mods = turnMods(v).map(([t, x]) => `<div class="eff t-turn"><div class="hd"><b>${esc(t)}</b></div><div class="tx">${esc(x)}</div></div>`);
+  const sec = (t, list, none) => `<h4>${t}${list.length ? ` · ${list.length}` : ''}</h4>${list.length ? list.join('') : `<span class="none">${none}</span>`}`;
+  return `<div class="effects">${sec('This turn', mods, 'No special effects on this turn’s play.')}${sec('Rules in play', rules, 'No active Rules: any Normal card is a legal play.')}${sec('Split Actions in play', splits, 'None.')}${sec('Actions in play', acts, 'None.')}</div>`;
 }
 function decisionHTML(req) {
   if (req.t === 'yn') return `<div class="scrim"><div class="sheet" role="dialog"><h3>${esc(req.title)}</h3><div class="actions"><button class="btn ghost" data-a="peek">Look at table</button><button class="btn" data-a="yn" data-v="0">${esc(req.no)}</button><button class="btn primary" data-a="yn" data-v="1">${esc(req.yes)}</button></div></div></div>`;
@@ -502,6 +542,9 @@ function sheetHTML(v, req) {
   const close = `<button class="btn" data-a="close">Close</button>`;
   if (sh.kind === 'log') {
     return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>Court record</h3><div class="logbox">${v.log.map(l => l.startsWith('—') ? `<div class="turnhd">${esc(l)}</div>` : `<div>${esc(l)}</div>`).join('')}</div><div class="actions">${close}</div></div></div>`;
+  }
+  if (sh.kind === 'effects') {
+    return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>In effect</h3>${effectsHTML(v)}<div class="actions">${close}</div></div></div>`;
   }
   if (sh.kind === 'menu') {
     return `<div class="scrim" data-a="close"><div class="sheet" data-stop="1"><h3>Game</h3><p class="muted">${S.mode === 'guest' || S.mode === 'host' ? `Online table ${esc(NET.code)}.` : ''} Conceding ends the game as a loss for you.</p><div class="actions">${!v.over ? '<button class="btn danger" data-a="concede">Concede</button>' : ''}<button class="btn" data-a="leave">Leave to menu</button>${close}</div></div></div>`;
@@ -593,6 +636,7 @@ document.addEventListener('click', e => {
     case 'attyinfo': S.sheet = { kind: 'atty', p: Number(ds.p) }; break;
     case 'disc': S.sheet = { kind: 'disc', p: Number(ds.p) }; break;
     case 'log': S.sheet = { kind: 'log' }; break;
+    case 'effects': S.sheet = { kind: 'effects' }; break;
     case 'gamemenu': S.sheet = { kind: 'menu' }; break;
     case 'close': S.sheet = null; break;
     case 'concede': concede(); break;

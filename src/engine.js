@@ -770,7 +770,7 @@ function viewFor(pi, logN = 60) {
   const pv = p => ({
     nm: p.nm, at: p.atty, hc: p.hand.length, dc: p.deck.length,
     h: p.i === pi ? p.hand.map(cv) : null,
-    r: p.rules.map(rv), a: p.acts.map(a => [a.c.id, a.c.k, a.ling ? 1 : 0]),
+    r: p.rules.map(rv), a: p.acts.map(a => [a.c.id, a.c.k, a.ling ? 1 : 0, a.mv ? 1 : 0]),
     dz: p.disc.length, dt: p.disc.slice(-12).map(cv), ow: p.owenUsed ? 1 : 0,
   });
   let fit = null, need = 0, legalNow = null;
@@ -781,7 +781,7 @@ function viewFor(pi, logN = 60) {
     p: [pv(G.players[0]), pv(G.players[1])],
     pile: G.pile.slice(-3).map(cv), pc: G.pile.length,
     chips, fit, need, ok: legalNow,
-    tf: { v: G.tf.ignValue ? 1 : 0, s: G.tf.ignSuit ? 1 : 0, q: G.tf.single ? 1 : 0, dj: G.tf.dj ? 1 : 0, cl: (G.tf.closing || G.tf.gb) ? 1 : 0 },
+    tf: { v: G.tf.ignValue ? 1 : 0, s: G.tf.ignSuit ? 1 : 0, q: G.tf.single ? 1 : 0, dj: G.tf.dj ? 1 : 0, cl: (G.tf.closing || G.tf.gb) ? 1 : 0, ig: G.tf.ignIds.slice() },
     log: G.log.slice(-logN),
     req: pend && pend.pi === pi ? pend.req : null,
     wait: pend && pend.pi !== pi ? pend.pi : -1,
