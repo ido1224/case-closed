@@ -14,7 +14,7 @@ function randDeck(atty){ const c={}; const pool=E.NONNORMAL.filter(k=>atty!=='ca
     let views=0; E.HOOK.change=()=>{ views++; if(views%7===0){ const v=E.viewFor(1,8); const s=JSON.stringify(v).length; if(s>stats.maxView|0) stats.maxView=s; } };
     await E.runGame();
     const G=E.G;
-    if(G.reason.includes('Deck-Out')) stats.deck++; else if(G.reason.includes('Restriction')) stats.restr++; else {stats.err++; errs.push(G.log.slice(-6).join(' | '));}
+    if(G.reason[0]==='end.deckout') stats.deck++; else if(G.reason[0]==='end.restriction') stats.restr++; else {stats.err++; errs.push(JSON.stringify(G.log.slice(-6)));}
     stats.turns+=G.turnNo;
     if(G.turnNo>400) errs.push('long game');
   }

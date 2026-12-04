@@ -2,7 +2,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,500&family=IBM+Plex+Sans+Condensed:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,700;1,6..96,500&family=IBM+Plex+Sans+Condensed:wght@400;500;600&family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans+Hebrew:wght@400;500;600&family=Frank+Ruhl+Libre:wght@500;700&display=swap">
 <style>
 /* Layout: a single courtroom table — opponent's bench on top, the green-leather bench in the middle, your hand docked at the bottom. */
 :root{
@@ -12,8 +12,8 @@
   --parch:#f1e6cc; --parch2:#e4d5b2; --ink:#241b14; --ink-soft:#5b4c3c;
   --red:#a3302a; --rule:#22746f; --split:#6a4b9c; --act:#b8721c;
   --fg:#efe3c8; --muted:#a8977c; --good:#7fb36a; --bad:#d4625a;
-  --f-display:"Bodoni Moda", "Didot", Georgia, serif;
-  --f-ui:"IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --f-display:"Bodoni Moda", "Frank Ruhl Libre", "Didot", Georgia, serif;
+  --f-ui:"IBM Plex Sans Condensed", "IBM Plex Sans Hebrew", "Arial Narrow", system-ui, sans-serif;
   --f-mono:"IBM Plex Mono", ui-monospace, monospace;
   color-scheme: dark;
 }
@@ -47,26 +47,26 @@ input[type=text],select{background:var(--wood2);border:1px solid var(--brass-dim
 .row > *{min-width:0}
 .grow{flex:1}
 .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
-.mode{text-align:left;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.mode{text-align:start;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:4px}
 .mode:hover{border-color:var(--brass)}
 .mode b{font-family:var(--f-display);font-size:20px}
 .mode span{color:var(--muted);font-size:13px}
 .brief-sum{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .tables{display:flex;flex-direction:column;gap:8px}
 .table-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--wood3);border-radius:8px;padding:10px 12px}
-.note{font-size:13px;color:var(--muted);border-left:2px solid var(--brass-dim);padding-left:10px}
+.note{font-size:13px;color:var(--muted);border-inline-start:2px solid var(--brass-dim);padding-inline-start:10px}
 
 /* ---- brief / deck builder ---- */
 .page{padding-block:20px 60px;display:flex;flex-direction:column;gap:18px}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .attys{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.atty{text-align:left;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px}
+.atty{text-align:start;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px}
 .atty b{font-family:var(--f-display);font-size:16px}
 .atty i{font-size:12px;color:var(--brass)}
 .atty span{font-size:12px;color:var(--muted)}
 .atty.on,.preset.on{border-color:var(--brass);box-shadow:0 0 0 1px var(--brass) inset;background:#3a2b1d}
 .presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
-.preset{text-align:left;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px}
+.preset{text-align:start;background:var(--wood3);border:1px solid #4a3828;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:3px}
 .preset b{font-size:15px}.preset span{font-size:12px;color:var(--muted)}
 .preset:disabled{opacity:.4}
 .builder{display:flex;flex-direction:column;gap:6px}
@@ -97,8 +97,8 @@ input[type=text],select{background:var(--wood2);border:1px solid var(--brass-dim
 .zone{display:flex;gap:5px;align-items:stretch;flex-wrap:wrap;min-width:0}
 .zone.rules{flex:1}
 .zone .empty{font-size:11px;color:#6d5d48;border:1px dashed #4a3828;border-radius:6px;padding:6px 8px;display:flex;align-items:center}
-.tile{width:84px;min-height:54px;border-radius:6px;background:var(--parch);color:var(--ink);text-align:left;padding:4px 6px 4px 9px;position:relative;border:0;display:flex;flex-direction:column;justify-content:space-between;font-size:11px;line-height:1.15;overflow:hidden}
-.tile::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--stripe,var(--rule))}
+.tile{width:84px;min-height:54px;border-radius:6px;background:var(--parch);color:var(--ink);text-align:start;padding-block:4px;padding-inline:9px 6px;position:relative;border:0;display:flex;flex-direction:column;justify-content:space-between;font-size:11px;line-height:1.15;overflow:hidden}
+.tile::before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:4px;background:var(--stripe,var(--rule))}
 .tile b{font-weight:600}
 .tile .meta{display:flex;justify-content:space-between;align-items:center;gap:4px;font-family:var(--f-mono);font-size:10px;color:var(--ink-soft)}
 .tile .dur{background:var(--ink);color:var(--parch);border-radius:4px;padding:0 4px}
@@ -119,7 +119,7 @@ input[type=text],select{background:var(--wood2);border:1px solid var(--brass-dim
 .chip.off{text-decoration:line-through;opacity:.5}
 .chip.free{border-style:dashed;font-weight:400;color:var(--muted)}
 .chip.mod{border-color:var(--brass);color:var(--brass)}
-.lastlog{font-size:12.5px;color:#cfe0d6;border-top:1px solid rgba(200,160,74,.25);padding-top:6px;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;padding-left:0;display:flex;flex-direction:column;gap:1px}
+.lastlog{font-size:12.5px;color:#cfe0d6;border-top:1px solid rgba(200,160,74,.25);padding-top:6px;text-align:start;background:none;border-left:0;border-right:0;border-bottom:0;padding-inline-start:0;display:flex;flex-direction:column;gap:1px}
 .lastlog span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lastlog span:last-child{color:var(--fg)}
 .hand{display:flex;gap:6px;overflow-x:auto;padding:6px 2px 4px;min-height:118px;scrollbar-width:thin}
@@ -128,7 +128,7 @@ input[type=text],select{background:var(--wood2);border:1px solid var(--brass-dim
 .bar .msg b{color:var(--fg)}
 
 /* ---- cards ---- */
-.card{flex:none;width:72px;height:102px;border-radius:7px;background:var(--parch);color:var(--ink);border:1px solid #c9b58b;position:relative;padding:0;display:flex;flex-direction:column;overflow:hidden;text-align:left;box-shadow:0 2px 0 rgba(0,0,0,.35);transition:transform .12s ease, box-shadow .12s ease}
+.card{flex:none;width:72px;height:102px;border-radius:7px;background:var(--parch);color:var(--ink);border:1px solid #c9b58b;position:relative;padding:0;display:flex;flex-direction:column;overflow:hidden;text-align:start;box-shadow:0 2px 0 rgba(0,0,0,.35);transition:transform .12s ease, box-shadow .12s ease}
 .card.red{color:var(--red)}
 .card .pip{position:absolute;font-family:var(--f-display);font-weight:700;font-size:20px;line-height:1;display:flex;flex-direction:column;align-items:center}
 .card .pip i{font-style:normal;font-size:13px}
@@ -180,13 +180,13 @@ input[type=text],select{background:var(--wood2);border:1px solid var(--brass-dim
 .rules-doc{display:flex;flex-direction:column;gap:14px;max-width:65ch}
 .rules-doc h3{font-size:20px;color:var(--brass)}
 .rules-doc p,.rules-doc li{color:#e2d6bb}
-.rules-doc ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.rules-doc ul{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:4px}
 .toast{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top, 0px));transform:translateX(-50%);background:var(--brass);color:var(--ink);padding:8px 14px;border-radius:8px;font-weight:600;z-index:40;max-width:90vw}
 .effbtn{align-self:flex-start;background:rgba(0,0,0,.25);border:1px solid var(--brass-dim);color:var(--brass);border-radius:999px;padding:4px 11px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 .effects{display:flex;flex-direction:column;gap:12px}
 .effects h4{margin:0;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--brass);font-weight:600}
-.eff{position:relative;background:var(--wood3);border-radius:8px;padding:7px 10px 8px 14px;display:flex;flex-direction:column;gap:3px;text-align:left;border:0;width:100%}
-.eff::before{content:"";position:absolute;left:0;top:0;bottom:0;width:5px;border-radius:8px 0 0 8px;background:var(--stripe,var(--rule))}
+.eff{position:relative;background:var(--wood3);border-radius:8px;padding-block:7px 8px;padding-inline:14px 10px;display:flex;flex-direction:column;gap:3px;text-align:start;border:0;width:100%}
+.eff::before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:5px;border-start-start-radius:8px;border-end-start-radius:8px;background:var(--stripe,var(--rule))}
 .eff.t-split{--stripe:var(--split)}.eff.t-action{--stripe:var(--act)}.eff.t-turn{--stripe:var(--brass)}
 .eff .hd{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .eff .hd b{font-size:14px}
@@ -213,4 +213,15 @@ input[type=text],select{background:var(--wood2);border:1px solid var(--brass-dim
   .hand{min-height:104px}
 }
 @media (prefers-reduced-motion:reduce){.card{transition:none}}
+/* ---- language (the menu's switch; Hebrew runs right to left) ---- */
+.crest-top{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;flex-wrap:wrap}
+.langs{display:flex;gap:6px}
+.langs .btn.on{background:var(--brass);color:var(--ink);border-color:var(--brass)}
+.sheet .langs{align-self:flex-start}
+:lang(he) .eyebrow,:lang(he) .turnline,:lang(he) .tag,:lang(he) .card .band,:lang(he) .stat i,:lang(he) .effbtn,:lang(he) .effects h4{letter-spacing:.02em}
+:lang(he) .quote,:lang(he) .law .lbl,:lang(he) .mode b,:lang(he) .atty i,:lang(he) .sheet h3 i{font-style:normal}
+:lang(he) .card .nm{font-size:12px}
+:lang(he) .tile{font-size:11.5px}
+.card .pip,.card .face,.card .sub,.stat b,.chip,.pile .count,.stepper{unicode-bidi:isolate}
+.card .pip,.card .face{direction:ltr}
 </style>

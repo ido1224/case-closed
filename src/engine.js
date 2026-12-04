@@ -81,13 +81,13 @@ function deckCheck(atty, counts) {
   let nn = 0; const errs = [];
   for (const k in counts) {
     const n = counts[k] | 0; if (!n) continue;
-    if (!D[k] || D[k].t === 'normal') { errs.push('Unknown card'); continue; }
-    if (n > 3) errs.push(`${D[k].n}: at most 3 copies`);
-    if (atty === 'calvin' && D[k].t === 'rule') errs.push(`Calvin Tran cannot use Rule cards (${D[k].n})`);
+    if (!D[k] || D[k].t === 'normal') { errs.push(M('deck.unknown')); continue; }
+    if (n > 3) errs.push(M('deck.max3', { c: k }));
+    if (atty === 'calvin' && D[k].t === 'rule') errs.push(M('deck.calvin', { c: k }));
     nn += n;
   }
-  if (nn < 8) errs.push(`Add ${8 - nn} more non-Normal card${8 - nn === 1 ? '' : 's'} (minimum 8)`);
-  if (nn > 28) errs.push(`Remove ${nn - 28} non-Normal card${nn - 28 === 1 ? '' : 's'} (maximum 28)`);
+  if (nn < 8) errs.push(M('deck.addMore', 8 - nn));
+  if (nn > 28) errs.push(M('deck.removeSome', nn - 28));
   return { nn, size: 32 + nn, errs };
 }
 
@@ -120,7 +120,12 @@ const fv = c => D[c.k].f[0];
 const fs = c => D[c.k].f[1];
 const cv = c => [c.id, c.k];
 const rv = r => [r.c.id, r.c.k, r.d == null ? -1 : r.d, r.prot ? 1 : 0, r.o];
-function cn(c) { const d = D[c.k]; return d.t === 'split' ? `${d.n} (${d.f[0]}${SYM[d.f[1]]})` : d.n; }
+// Text leaves the engine as messages, [key, ...args], so each screen shows it in its own language
+// (src/i18n.js formats them). Args: player names (strings), numbers, {c: card key} (a name),
+// {cf: card key} (a name, with a Split card's face), {cl: [card keys]}, {a: attorney key},
+// {pl: [[value, suit], ...]} (a legal play), or another message.
+const M = (k, ...a) => [k, ...a];
+const cf = c => ({ cf: c.k });
 function L(t) { G.log.push(t); if (G.log.length > 300) G.log.shift(); }
 const allRules = () => G.players[0].rules.concat(G.players[1].rules);
 const ruleActive = k => allRules().some(r => r.c.k === k);
@@ -211,7 +216,7 @@ async function pickCards(p, list, min, max, why, title, mapper = cv) {
   const r = await ask(p.i, { t: 'pick', why, title, cards: list.map(mapper), min, max });
   return r.ids.map(id => list.find(x => (x.c ? x.c.id : x.id) === id));
 }
-async function yesNo(p, why, title, yes = 'Yes', no = 'No') { return (await ask(p.i, { t: 'yn', why, title, yes, no })).v; }
+async function yesNo(p, why, title, yes = M('b.yes'), no = M('b.no')) { return (await ask(p.i, { t: 'yn', why, title, yes, no })).v; }
 
 // ---------- primitives ----------
 function reduceN(n) { return (n > 1 && ruleActive('stay')) ? Math.max(1, n - 1) : n; }
@@ -222,23 +227,23 @@ async function drawN(p, n, noReduce) {
     if (!p.deck.length) break;
     if (p.atty === 'solomon' && p.deck.length > 1 && notUsed(p, 'solomon')) {
       markUsed(p, 'solomon');
-      if (await yesNo(p, 'solomon', 'Solomon Achebe: look at the top 3 cards of your deck and keep 1, instead of drawing blind?', 'Look at 3', 'Just draw')) {
+      if (await yesNo(p, 'solomon', M('q.solomon'), M('b.look3'), M('b.justDraw'))) {
         const top = p.deck.splice(0, 3);
-        const [keep] = await pickCards(p, top, 1, 1, 'keep', 'Keep 1 card. The others go to the bottom of your deck.');
+        const [keep] = await pickCards(p, top, 1, 1, 'keep', M('q.solomonKeep'));
         p.hand.push(keep); top.filter(c => c !== keep).forEach(c => p.deck.push(c));
         got++; continue;
       }
     }
     p.hand.push(p.deck.shift()); got++;
   }
-  if (got) L(`${p.nm} draws ${got} card${got > 1 ? 's' : ''}.`);
+  if (got) L(M('log.draws', p.nm, got));
   return got;
 }
 async function discardCards(p, cards, forced) {
   if (!cards.length) return;
   for (const c of cards) { p.hand.splice(p.hand.indexOf(c), 1); p.disc.push(c); }
-  L(`${p.nm} discards ${cards.map(cn).join(', ')}${forced ? '' : ''}.`);
-  if (p.atty === 'eleanor' && notUsed(p, 'eleanor')) { markUsed(p, 'eleanor'); L('Eleanor Fairfax draws 1.'); await drawN(p, 1); }
+  L(M('log.discards', p.nm, { cl: cards.map(c => c.k) }));
+  if (p.atty === 'eleanor' && notUsed(p, 'eleanor')) { markUsed(p, 'eleanor'); L(M('log.eleanor')); await drawN(p, 1); }
 }
 async function payDiscard(p, n, title, exclude) {
   const pool = p.hand.filter(c => c !== exclude);
@@ -250,20 +255,20 @@ function removeRule(r, why) {
   const ow = G.players[r.o];
   const ix = ow.rules.indexOf(r); if (ix < 0) return;
   ow.rules.splice(ix, 1); ow.disc.push(r.c);
-  L(`${D[r.c.k].n} leaves ${ow.nm}’s Rule Zone${why ? ' (' + why + ')' : ''}.`);
+  L(M('log.leaves', { c: r.c.k }, ow.nm, why || null));
 }
 async function placeRule(p, c, keepDur, dur) {
-  if (c.k.startsWith('ej')) for (const r of p.rules.filter(r => r.c.k.startsWith('ej'))) removeRule(r, 'one Exclusive Jurisdiction only');
+  if (c.k.startsWith('ej')) for (const r of p.rules.filter(r => r.c.k.startsWith('ej'))) removeRule(r, M('why.ej'));
   if (p.rules.length >= 4) {
-    const [r] = await pickCards(p, p.rules, 1, 1, 'replace', `Your Rule Zone is full. Choose a Rule to replace with ${D[c.k].n}.`, rv);
-    removeRule(r, 'replaced');
+    const [r] = await pickCards(p, p.rules, 1, 1, 'replace', M('q.replace', { c: c.k }), rv);
+    removeRule(r, M('why.replaced'));
   }
   let d = keepDur ? dur : (D[c.k].d || null);
   if (!keepDur && d && p.atty === 'elaine') d += 1;
   p.rules.push({ c, d: d || null, prot: false, o: p.i });
   if (G.cur === p.i) G.tf.rulesMain++;
-  if (ruleActive('expert') && notUsed(p, 'expert')) { markUsed(p, 'expert'); L('Expert Witness: 1 card.'); await drawN(p, 1); }
-  if (opp(p).acts.some(a => a.c.k === 'sealed') && p.hand.length) { L('Sealed Verdict: a discard is owed.'); await payDiscard(p, 1, 'Sealed Verdict: discard 1 card.'); }
+  if (ruleActive('expert') && notUsed(p, 'expert')) { markUsed(p, 'expert'); L(M('log.expert')); await drawN(p, 1); }
+  if (opp(p).acts.some(a => a.c.k === 'sealed') && p.hand.length) { L(M('log.sealedOwed')); await payDiscard(p, 1, M('q.sealedPay')); }
 }
 function lose(p, reason) { G.over = true; G.winner = 1 - p.i; G.reason = reason; L(reason); HOOK.change(); throw ABORT; }
 function win(p, reason) { G.over = true; G.winner = p.i; G.reason = reason; L(reason); HOOK.change(); throw ABORT; }
@@ -277,10 +282,10 @@ function abortGame(winner, reason) {
 }
 // ---------- legality of Main-phase moves ----------
 function ruleBlock(p, c) {
-  if (D[c.k].t !== 'rule') return 'Not a Rule card';
-  if (opp(p).acts.some(a => a.c.k === 'gag')) return 'Gag Order: you cannot play Rules this turn';
-  if (isT1() && G.tf.rulesMain >= 2) return 'First turn: at most 2 Rules';
-  if (p.rules.some(r => r.c.k === c.k)) return 'You already have this Rule in play';
+  if (D[c.k].t !== 'rule') return M('no.notRule');
+  if (opp(p).acts.some(a => a.c.k === 'gag')) return M('no.gag');
+  if (isT1() && G.tf.rulesMain >= 2) return M('no.first2');
+  if (p.rules.some(r => r.c.k === c.k)) return M('no.dup');
   return '';
 }
 function actionPre(p, c, extraCost = 0) {
@@ -288,33 +293,33 @@ function actionPre(p, c, extraCost = 0) {
   const left = p.hand.length - (p.hand.includes(c) ? 1 : 0) - extraCost;
   const ownRule = p.rules.length > 0;
   switch (k) {
-    case 'sobj': return allRules().length ? '' : 'No active Rules to ignore';
-    case 'recusal': case 'sealed': case 'sruling': return ownRule ? '' : 'You have no active Rules';
-    case 'material': return !ownRule ? 'You have no active Rules' : (!G.pile.length ? 'The shared pile is empty' : '');
-    case 'charref': return left < 1 ? 'Needs 1 other card to discard' : (!p.disc.some(x => D[x.k].t === 'rule') ? 'No Rule in your discard pile' : '');
-    case 'overruled': return o.rules.some(r => r.d != null && r.d <= 2 && !r.prot) ? '' : 'No opposing Rule with duration 2 or less';
-    case 'cease': return o.acts.some(a => a.ling) ? '' : 'No lingering Action to remove';
-    case 'contempt': return left < 1 ? 'Needs 1 other card to discard' : (o.rules.some(r => !r.prot) ? '' : 'No opposing Rule to remove');
-    case 'venue': return o.rules.some(r => !r.prot && !p.rules.some(x => x.c.k === r.c.k)) ? '' : 'No opposing Rule you can take';
-    case 'mistrial': return allRules().length ? '' : 'No active Rules';
-    case 'gag': case 'injunct': case 'dj': case 'subpoena': case 'retrial': return left < 1 ? 'Needs 1 other card to discard' : '';
-    case 'appeal': return left < 2 ? 'Needs 2 other cards to discard' : (!p.disc.some(x => D[x.k].t === 'rule') ? 'No Rule in your discard pile' : '');
-    case 'diligence': return p.deck.length ? '' : 'Your deck is empty';
+    case 'sobj': return allRules().length ? '' : M('no.noRulesToIgnore');
+    case 'recusal': case 'sealed': case 'sruling': return ownRule ? '' : M('no.noOwnRules');
+    case 'material': return !ownRule ? M('no.noOwnRules') : (!G.pile.length ? M('no.pileEmpty') : '');
+    case 'charref': return left < 1 ? M('no.need1') : (!p.disc.some(x => D[x.k].t === 'rule') ? M('no.noRuleInDisc') : '');
+    case 'overruled': return o.rules.some(r => r.d != null && r.d <= 2 && !r.prot) ? '' : M('no.noOppRuleD2');
+    case 'cease': return o.acts.some(a => a.ling) ? '' : M('no.noLingering');
+    case 'contempt': return left < 1 ? M('no.need1') : (o.rules.some(r => !r.prot) ? '' : M('no.noOppRule'));
+    case 'venue': return o.rules.some(r => !r.prot && !p.rules.some(x => x.c.k === r.c.k)) ? '' : M('no.noOppRuleTake');
+    case 'mistrial': return allRules().length ? '' : M('no.noActiveRules');
+    case 'gag': case 'injunct': case 'dj': case 'subpoena': case 'retrial': return left < 1 ? M('no.need1') : '';
+    case 'appeal': return left < 2 ? M('no.need2') : (!p.disc.some(x => D[x.k].t === 'rule') ? M('no.noRuleInDisc') : '');
+    case 'diligence': return p.deck.length ? '' : M('no.deckEmpty');
   }
   return '';
 }
 function actionBlock(p, c) {
   const t = D[c.k].t;
-  if (t !== 'action' && t !== 'split') return 'Not an Action card';
-  if (isT1()) return 'First turn: no Actions';
-  if (p.acts.length >= actCap(p)) return 'Your Action Zone is full';
-  if (p.atty === 'calvin' && G.tf.actsMain >= 2) return 'Calvin: 2 Actions per Main Phase';
+  if (t !== 'action' && t !== 'split') return M('no.notAction');
+  if (isT1()) return M('no.firstNoAct');
+  if (p.acts.length >= actCap(p)) return M('no.actFull');
+  if (p.atty === 'calvin' && G.tf.actsMain >= 2) return M('no.calvin2');
   return actionPre(p, c);
 }
 function attyOption(p) {
-  if (p.atty === 'owen' && !p.owenUsed && allRules().length) return 'Owen: clear every Rule';
-  if (p.atty === 'sebastian' && notUsed(p, 'seb') && opp(p).hand.length) return 'Sebastian: take a random card';
-  if (p.atty === 'vera' && notUsed(p, 'vera') && p.rules.length && opp(p).disc.length) return 'Vera: raid their discard';
+  if (p.atty === 'owen' && !p.owenUsed && allRules().length) return M('atty.owen');
+  if (p.atty === 'sebastian' && notUsed(p, 'seb') && opp(p).hand.length) return M('atty.seb');
+  if (p.atty === 'vera' && notUsed(p, 'vera') && p.rules.length && opp(p).disc.length) return M('atty.vera');
   return null;
 }
 function amnestyOption(p) { return ruleActive('amnesty') && !G.tf.ignSuit && p.hand.length > 0; }
@@ -323,39 +328,39 @@ function amnestyOption(p) { return ruleActive('amnesty') && !G.tf.ignSuit && p.h
 async function runGame() {
   try {
     for (const p of G.players) { p.hand.push(...p.deck.splice(0, 6)); }
-    L(`${G.players[G.cur].nm} will open. Both players may mulligan.`);
+    L(M('log.willOpen', G.players[G.cur].nm));
     for (const p of [G.players[G.cur], G.players[1 - G.cur]]) await mulligan(p);
-    L(`Court is in session. ${G.players[G.cur].nm} opens.`);
+    L(M('log.inSession', G.players[G.cur].nm));
     while (!G.over) {
       await takeTurn(G.players[G.cur]);
       G.cur = 1 - G.cur;
     }
   } catch (e) {
-    if (e !== ABORT) { console.error(e); L('Engine error: ' + (e && e.message)); G.over = true; G.reason = 'The game stopped because of an error.'; }
+    if (e !== ABORT) { console.error(e); L(M('log.error', String(e && e.message))); G.over = true; G.reason = M('end.error'); }
   }
   HOOK.change();
 }
 // Opening mulligan: shuffle up to 3 cards back into the deck, then draw that many (no draw effects apply).
 async function mulligan(p) {
-  const cards = await pickCards(p, p.hand, 0, 3, 'mulligan', 'Mulligan: choose up to 3 cards to shuffle back into your deck. You draw the same number. Confirm with nothing chosen to keep your hand.');
-  if (!cards.length) { L(`${p.nm} keeps their hand.`); return; }
+  const cards = await pickCards(p, p.hand, 0, 3, 'mulligan', M('q.mulligan'));
+  if (!cards.length) { L(M('log.keeps', p.nm)); return; }
   for (const c of cards) { p.hand.splice(p.hand.indexOf(c), 1); p.deck.push(c); }
   shuffle(p.deck);
   p.hand.push(...p.deck.splice(0, cards.length));
-  L(`${p.nm} mulligans ${cards.length} card${cards.length > 1 ? 's' : ''}.`);
+  L(M('log.mulligans', p.nm, cards.length));
 }
 async function takeTurn(p) {
   G.turnNo++; G.tf = freshTF(); G.phase = 'start';
-  L(`— Turn ${G.turnNo}: ${p.nm} —`);
+  L(M('log.turn', G.turnNo, p.nm));
   for (const r of allRules().slice()) {
     if (r.d == null) continue;
     r.d -= 1;
-    if (r.d <= 0) removeRule(r, 'expired');
+    if (r.d <= 0) removeRule(r, M('why.expired'));
   }
   for (const a of p.acts.filter(a => a.ling)) {
     p.acts.splice(p.acts.indexOf(a), 1); p.disc.push(a.c);
     if (a.c.k === 'sruling') p.rules.forEach(r => r.prot = false);
-    L(`${D[a.c.k].n} lapses.`);
+    L(M('log.lapses', { c: a.c.k }));
   }
   HOOK.change();
   let bonus = false;
@@ -364,16 +369,16 @@ async function takeTurn(p) {
     bonus = await playPhase(p);
   } while (bonus);
   G.phase = 'end';
-  if (!p.deck.length) win(p, `${p.nm}’s deck is empty at the End Phase. Case closed: ${p.nm} wins by Deck-Out.`);
+  if (!p.deck.length) win(p, M('end.deckout', p.nm));
   const floor = 6 + (p.atty === 'adrienne' ? 1 : 0) + (ruleActive('opendisc') ? 2 : 0);
   if (G.tf.plea && p.hand.length > floor) {
     const n = p.hand.length - floor;
-    const cards = await pickCards(p, p.hand, n, n, 'bottom', `Plea Bargain: put ${n} card${n > 1 ? 's' : ''} on the bottom of your deck.`);
+    const cards = await pickCards(p, p.hand, n, n, 'bottom', M('q.pleaBottom', n));
     for (const c of cards) { p.hand.splice(p.hand.indexOf(c), 1); p.deck.push(c); }
-    L(`${p.nm} puts ${n} card${n > 1 ? 's' : ''} on the bottom of their deck.`);
+    L(M('log.putsBottom', p.nm, n));
   }
   if (p.hand.length < floor) await drawN(p, floor - p.hand.length);
-  if (G.tf.closing || G.tf.gb) { L('Closing draw.'); await drawN(p, 2); }
+  if (G.tf.closing || G.tf.gb) { L(M('log.closing')); await drawN(p, 2); }
   for (const a of p.acts.filter(a => !a.ling)) { p.acts.splice(p.acts.indexOf(a), 1); p.disc.push(a.c); }
   const o = opp(p);
   for (const a of o.acts.filter(a => a.mv)) { o.acts.splice(o.acts.indexOf(a), 1); o.disc.push(a.c); }
@@ -381,8 +386,8 @@ async function takeTurn(p) {
 }
 async function mainPhase(p, bonus) {
   G.phase = 'main'; G.tf.rulesMain = 0; G.tf.actsMain = 0;
-  if (bonus) L(`${p.nm} returns to the Main Phase.`);
-  if (ruleActive('rtc') && notUsed(p, 'rtc')) { markUsed(p, 'rtc'); L('Right to Counsel.'); await drawN(p, 1); }
+  if (bonus) L(M('log.returnsMain', p.nm));
+  if (ruleActive('rtc') && notUsed(p, 'rtc')) { markUsed(p, 'rtc'); L(M('log.rtc')); await drawN(p, 1); }
   for (let guard = 0; guard < 200; guard++) {
     const req = {
       t: 'main',
@@ -400,7 +405,7 @@ async function mainPhase(p, bonus) {
     if (r.a === 'rule') {
       const c = p.hand.find(x => x.id === r.id);
       p.hand.splice(p.hand.indexOf(c), 1);
-      L(`${p.nm} plays the Rule ${D[c.k].n}.`);
+      L(M('log.playsRule', p.nm, { c: c.k }));
       await placeRule(p, c);
       await marcusCheck(opp(p));
     } else if (r.a === 'act') {
@@ -408,12 +413,12 @@ async function mainPhase(p, bonus) {
       p.hand.splice(p.hand.indexOf(c), 1);
       p.acts.push({ c, ling: !!D[c.k].ling, mv: false });
       G.tf.actsMain++;
-      L(`${p.nm} plays the Action ${D[c.k].n}.`);
+      L(M('log.playsAction', p.nm, { c: c.k }));
       await resolveAction(p, c);
       await marcusCheck(opp(p));
     } else if (r.a === 'amnesty') {
-      await payDiscard(p, 1, 'Amnesty: discard 1 card to ignore all Suit Rules for your legal play this turn.');
-      G.tf.ignSuit = true; L(`${p.nm} invokes Amnesty: Suit Rules are set aside for this turn’s play.`);
+      await payDiscard(p, 1, M('q.amnesty'));
+      G.tf.ignSuit = true; L(M('log.amnesty', p.nm));
     } else if (r.a === 'atty') {
       await useAttorney(p);
     }
@@ -422,38 +427,38 @@ async function mainPhase(p, bonus) {
 async function playPhase(p) {
   G.phase = 'play';
   const li = legalInfo(p);
-  if (!li.ok) lose(p, `${p.nm} has no legal play. Case closed: ${opp(p).nm} wins by Restriction.`);
+  if (!li.ok) lose(p, M('end.restriction', p.nm, opp(p).nm));
   const r = await ask(p.i, { t: 'play', n: li.n, ids: li.cards.map(c => c.id) });
   const cards = r.ids.map(id => p.hand.find(c => c.id === id));
   for (const c of cards) { p.hand.splice(p.hand.indexOf(c), 1); G.pile.push(c); }
-  L(`${p.nm} makes the legal play ${cards.map(c => fv(c) + SYM[fs(c)]).join(' + ')}.`);
+  L(M('log.play', p.nm, { pl: cards.map(c => [fv(c), fs(c)]) }));
   const low = cards.some(c => fv(c) <= 4), high = cards.some(c => fv(c) >= 5);
-  if (ruleActive('goodb') && low && !G.tf.gb) { G.tf.gb = true; L('Good Behaviour: 2 extra cards at the End Phase.'); }
+  if (ruleActive('goodb') && low && !G.tf.gb) { G.tf.gb = true; L(M('log.goodb')); }
   const o = opp(p);
   if (p.atty === 'nadia' && notUsed(p, 'nadia') && p.hand.some(c => D[c.k].t === 'normal')) {
     markUsed(p, 'nadia');
-    if (await yesNo(p, 'nadia', 'Nadia Osei: discard 1 Normal card to force your opponent to discard 1 Normal card?', 'Enforce', 'Skip')) {
-      const mine = await pickCards(p, p.hand.filter(c => D[c.k].t === 'normal'), 1, 1, 'discard', 'Discard 1 Normal card.');
+    if (await yesNo(p, 'nadia', M('q.nadia'), M('b.enforce'), M('b.skip'))) {
+      const mine = await pickCards(p, p.hand.filter(c => D[c.k].t === 'normal'), 1, 1, 'discard', M('q.discardNormal'));
       await discardCards(p, mine);
       const theirs = o.hand.filter(c => D[c.k].t === 'normal');
-      if (theirs.length) { const t = await pickCards(o, theirs, 1, 1, 'discard', 'Nadia Osei forces you to discard 1 Normal card.'); await discardCards(o, t, true); }
-      else { L(`${o.nm} has no Normal cards and reveals their hand.`); await ask(p.i, { t: 'info', title: `${o.nm} has no Normal cards. Their hand:`, cards: o.hand.map(cv) }); }
+      if (theirs.length) { const t = await pickCards(o, theirs, 1, 1, 'discard', M('q.nadiaForces')); await discardCards(o, t, true); }
+      else { L(M('log.noNormals', o.nm)); await ask(p.i, { t: 'info', title: M('q.noNormalsHand', o.nm), cards: o.hand.map(cv) }); }
     }
   }
   if (ruleActive('opensess') && p.hand.length) {
-    const c = await pickCards(p, p.hand, 0, 1, 'opensess', 'Open Session: you may discard 1 card (leave empty to keep all).');
+    const c = await pickCards(p, p.hand, 0, 1, 'opensess', M('q.opensess'));
     if (c.length) await discardCards(p, c);
   }
   let bonus = false;
   if (G.tf.dj) {
     G.tf.dj = false;
     for (const a of p.acts.slice()) { p.acts.splice(p.acts.indexOf(a), 1); p.disc.push(a.c); if (a.c.k === 'sruling') p.rules.forEach(r => r.prot = false); }
-    L('Double Jeopardy: Action Zone cleared, back to the Main Phase.');
+    L(M('log.djBack'));
     bonus = true;
   }
   if (ruleActive('compel') && high && notUsed(p, 'compel')) {
     markUsed(p, 'compel');
-    if (await yesNo(p, 'compel', 'Compelling Evidence: draw 1 card and return to your Main Phase? You will have to make another legal play.', 'Draw & return', 'Decline')) {
+    if (await yesNo(p, 'compel', M('q.compel'), M('b.drawReturn'), M('b.decline'))) {
       await drawN(p, 1); bonus = true;
     }
   }
@@ -465,23 +470,23 @@ async function useAttorney(p) {
   const o = opp(p);
   if (p.atty === 'owen' && !p.owenUsed) {
     p.owenUsed = true;
-    for (const r of allRules().slice()) removeRule(r, 'Owen Calloway');
-    L('Owen Calloway clears the bench of every Rule.');
+    for (const r of allRules().slice()) removeRule(r, { a: 'owen' });
+    L(M('log.owen'));
   } else if (p.atty === 'sebastian' && notUsed(p, 'seb') && o.hand.length) {
     markUsed(p, 'seb');
     const c = o.hand[Math.floor(Math.random() * o.hand.length)];
     o.hand.splice(o.hand.indexOf(c), 1); p.hand.push(c);
-    L(`Sebastian Voss takes a random card from ${o.nm}.`);
-    const [g] = await pickCards(p, p.hand, 1, 1, 'give', `You took ${cn(c)}. Choose 1 card to give to ${o.nm}.`);
+    L(M('log.sebTakes', o.nm));
+    const [g] = await pickCards(p, p.hand, 1, 1, 'give', M('q.sebGive', cf(c), o.nm));
     p.hand.splice(p.hand.indexOf(g), 1); o.hand.push(g);
-    L(`${p.nm} hands ${o.nm} a card.`);
+    L(M('log.hands', p.nm, o.nm));
   } else if (p.atty === 'vera' && notUsed(p, 'vera') && p.rules.length && o.disc.length) {
     markUsed(p, 'vera');
-    const [r] = await pickCards(p, p.rules, 1, 1, 'ownremove', 'Vera Malone: remove 1 of your active Rules.', rv);
-    removeRule(r, 'Vera Malone');
-    const [c] = await pickCards(p, o.disc, 1, 1, 'take', `Take 1 card from ${o.nm}’s discard pile.`);
+    const [r] = await pickCards(p, p.rules, 1, 1, 'ownremove', M('q.veraRemove'), rv);
+    removeRule(r, { a: 'vera' });
+    const [c] = await pickCards(p, o.disc, 1, 1, 'take', M('q.veraTake', o.nm));
     o.disc.splice(o.disc.indexOf(c), 1); p.hand.push(c);
-    L(`${p.nm} takes ${cn(c)} from ${o.nm}’s discard pile.`);
+    L(M('log.takesDisc', p.nm, cf(c), o.nm));
   }
 }
 
@@ -490,14 +495,14 @@ async function marcusCheck(m) {
   if (m.used.marcus === G.turnNo || m.acts.length) return;
   const rebs = m.hand.filter(c => D[c.k].tags.includes('REBUTTAL') && !actionPre(m, c, 1));
   if (!rebs.length || m.hand.length < 2) return;
-  if (!(await yesNo(m, 'marcus', `Marcus Vega: ${opp(m).nm} just played a card. Discard 1 card to play a Rebuttal now?`, 'Objection!', 'Let it go'))) return;
+  if (!(await yesNo(m, 'marcus', M('q.marcus', opp(m).nm), M('b.objection'), M('b.letGo')))) return;
   m.used.marcus = G.turnNo;
-  const [c] = await pickCards(m, rebs, 1, 1, 'marcuscard', 'Choose the Rebuttal to play.');
-  await payDiscard(m, 1, 'Marcus Vega: discard 1 card to make your objection.', c);
+  const [c] = await pickCards(m, rebs, 1, 1, 'marcuscard', M('q.marcusChoose'));
+  await payDiscard(m, 1, M('q.marcusPay'), c);
   if (!m.hand.includes(c)) return;
   m.hand.splice(m.hand.indexOf(c), 1);
   m.acts.push({ c, ling: false, mv: true });
-  L(`${m.nm} objects with ${D[c.k].n}!`);
+  L(M('log.objects', m.nm, { c: c.k }));
   if (!actionPre(m, c)) await resolveAction(m, c);
 }
 
@@ -506,108 +511,108 @@ async function resolveAction(p, c) {
   const ownRule = t => pickCards(p, p.rules, 1, 1, 'ownremove', t, rv);
   switch (k) {
     case 'sobj': {
-      const [r] = await pickCards(p, allRules(), 1, 1, 'ignore', 'Sustained Objection: choose 1 Rule to ignore for your legal play this turn.', rv);
-      G.tf.ignIds.push(r.c.id); L(`${D[r.c.k].n} is ignored for ${p.nm}’s play this turn.`); break;
+      const [r] = await pickCards(p, allRules(), 1, 1, 'ignore', M('q.sobj'), rv);
+      G.tf.ignIds.push(r.c.id); L(M('log.ignored', { c: r.c.k }, p.nm)); break;
     }
     case 'rfc': await drawN(p, 2); break;
-    case 'recusal': { const [r] = await ownRule('Voluntary Recusal: remove 1 of your Rules.'); removeRule(r, 'recused'); await drawN(p, 3); break; }
-    case 'expedite': G.tf.closing = true; L('Expedited Hearing: 2 extra cards at the End Phase.'); break;
+    case 'recusal': { const [r] = await ownRule(M('q.recusal')); removeRule(r, M('why.recused')); await drawN(p, 3); break; }
+    case 'expedite': G.tf.closing = true; L(M('log.expedite')); break;
     case 'charref': {
-      await payDiscard(p, 1, 'Character Reference: discard 1 card.');
+      await payDiscard(p, 1, M('q.charrefPay'));
       const pool = p.disc.filter(x => D[x.k].t === 'rule');
-      const [r] = await pickCards(p, pool, 1, 1, 'retrieve', 'Return 1 Rule from your discard pile to your hand.');
-      if (r) { p.disc.splice(p.disc.indexOf(r), 1); p.hand.push(r); L(`${p.nm} retrieves ${D[r.k].n}.`); }
+      const [r] = await pickCards(p, pool, 1, 1, 'retrieve', M('q.charrefRet'));
+      if (r) { p.disc.splice(p.disc.indexOf(r), 1); p.hand.push(r); L(M('log.retrieves', p.nm, { cl: [r.k] })); }
       break;
     }
-    case 'procimm': G.tf.ignValue = true; L('Procedural Immunity: Value Rules are ignored for this play.'); break;
+    case 'procimm': G.tf.ignValue = true; L(M('log.procimm')); break;
     case 'conddis': await drawN(p, p.rules.length < o.rules.length ? 3 : 1); break;
-    case 'mitig': G.tf.single = true; L('Mitigating Circumstances: this play needs only 1 Normal card.'); break;
-    case 'discretion': if (p.rules.length <= 2) await drawN(p, 3); else L('Counsel’s Discretion: too many Rules in play, no draw.'); break;
+    case 'mitig': G.tf.single = true; L(M('log.mitig')); break;
+    case 'discretion': if (p.rules.length <= 2) await drawN(p, 3); else L(M('log.discretionNo')); break;
     case 'plea': {
-      const rs = await pickCards(p, p.rules, 0, 3, 'ownremove', 'Plea Bargain: remove up to 3 of your Rules (draw 2 for each).', rv);
-      rs.forEach(r => removeRule(r, 'plea'));
+      const rs = await pickCards(p, p.rules, 0, 3, 'ownremove', M('q.plea'), rv);
+      rs.forEach(r => removeRule(r, M('why.plea')));
       if (rs.length) await drawN(p, rs.length * 2);
       G.tf.plea = true; break;
     }
     case 'overruled': {
       const pool = o.rules.filter(r => r.d != null && r.d <= 2 && !r.prot);
-      const [r] = await pickCards(p, pool, 1, 1, 'oppremove', 'Overruled: remove an opposing Rule with duration 2 or less.', rv);
-      if (r) removeRule(r, 'Overruled'); break;
+      const [r] = await pickCards(p, pool, 1, 1, 'oppremove', M('q.overruled'), rv);
+      if (r) removeRule(r, { c: 'overruled' }); break;
     }
     case 'cease': {
       const pool = o.acts.filter(a => a.ling);
-      const [a] = await pickCards(p, pool.map(a => a.c), 1, 1, 'oppact', 'Cease and Desist: remove a lingering Action.');
-      if (a) { const x = o.acts.find(y => y.c === a); o.acts.splice(o.acts.indexOf(x), 1); o.disc.push(a); if (a.k === 'sruling') o.rules.forEach(r => r.prot = false); L(`${D[a.k].n} is struck down.`); }
+      const [a] = await pickCards(p, pool.map(a => a.c), 1, 1, 'oppact', M('q.cease'));
+      if (a) { const x = o.acts.find(y => y.c === a); o.acts.splice(o.acts.indexOf(x), 1); o.disc.push(a); if (a.k === 'sruling') o.rules.forEach(r => r.prot = false); L(M('log.struck', { c: a.k })); }
       break;
     }
     case 'material': {
-      const [r] = await ownRule('Material Evidence: remove 1 of your Rules.'); removeRule(r, 'Material Evidence');
+      const [r] = await ownRule(M('q.materialRemove')); removeRule(r, { c: 'material' });
       const top = G.pile.slice(-3).reverse();
-      const [t] = await pickCards(p, top, 1, 1, 'take', 'Take 1 card from the top of the shared play pile.');
-      if (t) { G.pile.splice(G.pile.indexOf(t), 1); p.hand.push(t); L(`${p.nm} takes ${cn(t)} from the shared pile.`); }
+      const [t] = await pickCards(p, top, 1, 1, 'take', M('q.materialTake'));
+      if (t) { G.pile.splice(G.pile.indexOf(t), 1); p.hand.push(t); L(M('log.takesPile', p.nm, cf(t))); }
       break;
     }
     case 'diligence': {
       const top = p.deck.splice(0, 5);
-      const got = await pickCards(p, top, 0, 1, 'keep', 'Due Diligence: you may add 1 card to your hand. The rest go to the bottom of your deck.');
+      const got = await pickCards(p, top, 0, 1, 'keep', M('q.diligence'));
       for (const x of top) (got.includes(x) ? p.hand : p.deck).push(x);
-      L(got.length ? `${p.nm} adds a card from Due Diligence.` : `${p.nm} keeps nothing from Due Diligence.`);
+      L(M(got.length ? 'log.diligenceAdd' : 'log.diligenceNone', p.nm));
       break;
     }
     case 'contempt': {
-      await payDiscard(p, 1, 'Contempt of Court: discard 1 card.');
-      const [r] = await pickCards(p, o.rules.filter(r => !r.prot), 1, 1, 'oppremove', 'Remove 1 opposing Rule.', rv);
-      if (r) removeRule(r, 'Contempt of Court'); break;
+      await payDiscard(p, 1, M('q.contemptPay'));
+      const [r] = await pickCards(p, o.rules.filter(r => !r.prot), 1, 1, 'oppremove', M('q.contemptRemove'), rv);
+      if (r) removeRule(r, { c: 'contempt' }); break;
     }
     case 'mistrial': {
-      if (p.rules.length) { const [r] = await ownRule('Mistrial: remove 1 of your own Rules.'); removeRule(r, 'Mistrial'); }
+      if (p.rules.length) { const [r] = await ownRule(M('q.mistrial')); removeRule(r, { c: 'mistrial' }); }
       const pool = o.rules.filter(r => !r.prot);
-      if (pool.length) { const [r] = await pickCards(o, pool, 1, 1, 'ownremove', 'Mistrial: remove 1 of your own Rules.', rv); removeRule(r, 'Mistrial'); }
+      if (pool.length) { const [r] = await pickCards(o, pool, 1, 1, 'ownremove', M('q.mistrial'), rv); removeRule(r, { c: 'mistrial' }); }
       break;
     }
     case 'venue': {
       const pool = o.rules.filter(r => !r.prot && !p.rules.some(x => x.c.k === r.c.k));
-      const [r] = await pickCards(p, pool, 1, 1, 'venue', 'Change of Venue: take 1 opposing Rule into your Rule Zone.', rv);
+      const [r] = await pickCards(p, pool, 1, 1, 'venue', M('q.venue'), rv);
       if (r) {
         o.rules.splice(o.rules.indexOf(r), 1);
-        L(`${D[r.c.k].n} moves to ${p.nm}’s Rule Zone.`);
+        L(M('log.moves', { c: r.c.k }, p.nm));
         await placeRule(p, r.c, true, r.d);
       }
       break;
     }
-    case 'gag': await payDiscard(p, 1, 'Gag Order: discard 1 card.'); L(`${o.nm} cannot play Rules until ${p.nm}’s next turn.`); break;
+    case 'gag': await payDiscard(p, 1, M('q.gagPay')); L(M('log.gag', o.nm, p.nm)); break;
     case 'appeal': {
-      await payDiscard(p, 2, 'Appeal: discard 2 cards.');
-      const rs = await pickCards(p, p.disc.filter(x => D[x.k].t === 'rule'), 0, 2, 'retrieve', 'Return up to 2 Rules from your discard pile to your hand.');
+      await payDiscard(p, 2, M('q.appealPay'));
+      const rs = await pickCards(p, p.disc.filter(x => D[x.k].t === 'rule'), 0, 2, 'retrieve', M('q.appealRet'));
       rs.forEach(x => { p.disc.splice(p.disc.indexOf(x), 1); p.hand.push(x); });
-      if (rs.length) L(`${p.nm} retrieves ${rs.map(cn).join(', ')}.`); break;
+      if (rs.length) L(M('log.retrieves', p.nm, { cl: rs.map(x => x.k) })); break;
     }
     case 'retrial': {
-      await payDiscard(p, 1, 'Retrial: discard 1 card.');
-      const rs = await pickCards(p, p.disc.filter(x => D[x.k].t !== 'normal' && x !== c), 0, 4, 'retrial', 'Put up to 4 Rule or Action cards from your discard pile on the bottom of your deck.');
+      await payDiscard(p, 1, M('q.retrialPay'));
+      const rs = await pickCards(p, p.disc.filter(x => D[x.k].t !== 'normal' && x !== c), 0, 4, 'retrial', M('q.retrialPick'));
       rs.forEach(x => { p.disc.splice(p.disc.indexOf(x), 1); p.deck.push(x); });
-      L(`${p.nm} shuffles ${rs.length} card${rs.length === 1 ? '' : 's'} back under their deck.`); break;
+      L(M('log.retrial', p.nm, rs.length)); break;
     }
     case 'injunct': {
-      await payDiscard(p, 1, 'Temporary Injunction: discard 1 card.');
+      await payDiscard(p, 1, M('q.injunctPay'));
       const n = Math.min(2, o.hand.length);
-      if (n) { const cs = await pickCards(o, o.hand, n, n, 'discard', `Temporary Injunction: discard ${n} card${n > 1 ? 's' : ''} of your choice.`); await discardCards(o, cs, true); }
+      if (n) { const cs = await pickCards(o, o.hand, n, n, 'discard', M('q.injunctDiscard', n)); await discardCards(o, cs, true); }
       break;
     }
-    case 'dj': await payDiscard(p, 1, 'Double Jeopardy: discard 1 card.'); G.tf.dj = true; L('Double Jeopardy: a second legal play will follow.'); break;
-    case 'sealed': { const [r] = await ownRule('Sealed Verdict: remove 1 of your Rules.'); removeRule(r, 'Sealed Verdict'); L(`Until ${p.nm}’s next turn, ${o.nm} must discard 1 card per Rule played.`); break; }
+    case 'dj': await payDiscard(p, 1, M('q.djPay')); G.tf.dj = true; L(M('log.dj')); break;
+    case 'sealed': { const [r] = await ownRule(M('q.sealedRemove')); removeRule(r, { c: 'sealed' }); L(M('log.sealed', p.nm, o.nm)); break; }
     case 'sruling': {
-      const [r] = await pickCards(p, p.rules, 1, 1, 'protect', 'Sustained Ruling: choose 1 of your Rules to protect from Rebuttals.', rv);
-      r.prot = true; L(`${D[r.c.k].n} is protected from Rebuttals.`); break;
+      const [r] = await pickCards(p, p.rules, 1, 1, 'protect', M('q.sruling'), rv);
+      r.prot = true; L(M('log.protected', { c: r.c.k })); break;
     }
     case 'subpoena': {
-      await payDiscard(p, 1, 'Subpoena: discard 1 card.');
-      const [x] = await pickCards(p, o.hand, 1, 1, 'subpoena', `${o.nm}’s hand. Choose 1 card for them to discard.`);
+      await payDiscard(p, 1, M('q.subpoenaPay'));
+      const [x] = await pickCards(p, o.hand, 1, 1, 'subpoena', M('q.subpoenaPick', o.nm));
       if (x) await discardCards(o, [x], true); break;
     }
     case 'fulldisc': {
       const n = p.hand.length;
-      p.deck.push(...p.hand.splice(0)); L(`${p.nm} puts ${n} cards under their deck.`);
+      p.deck.push(...p.hand.splice(0)); L(M('log.fulldisc', p.nm, n));
       if (n) await drawN(p, n); break;
     }
   }
@@ -759,14 +764,15 @@ function aiDecide(p, req) {
 }
 
 // ---------- view projection ----------
-const CHIP = { minstd: '≥ 5', summ: '≤ 4', extreme: '≥ 6', even: 'Even only', odd: 'Odd only', bop: '2 cards', disrep: '2 cards if your hand is larger' };
-function chipFor(k) { if (CHIP[k]) return CHIP[k]; if (k.startsWith('mts')) return 'No ' + SYM[k[3]]; if (k.startsWith('ej')) return SYM[k[2]] + ' only'; return null; }
+// What a Rule demands, as a short chip (a message).
+const CHIP = { minstd: M('chip.ge', 5), summ: M('chip.le', 4), extreme: M('chip.ge', 6), even: M('chip.even'), odd: M('chip.odd'), bop: M('chip.two'), disrep: M('chip.twoIfLarger') };
+function chipFor(k) { if (CHIP[k]) return CHIP[k]; if (k.startsWith('mts')) return M('chip.no', SYM[k[3]]); if (k.startsWith('ej')) return M('chip.only', SYM[k[2]]); return null; }
 function viewFor(pi, logN = 60) {
   const me = G.players[pi], cur = G.players[G.cur];
   const ig = curIg(cur);
   const chips = [];
-  for (const r of allRules()) { const t = chipFor(r.c.k); if (t) chips.push([t, ruleIgnored(r, ig) ? 1 : 0]); }
-  if (G.tf.single && chips.some(c => c[0].includes('2 cards'))) chips.forEach(c => { if (c[0].includes('2 cards')) c[1] = 1; });
+  const qty = k => k === 'bop' || k === 'disrep';
+  for (const r of allRules()) { const t = chipFor(r.c.k); if (t) chips.push([t, ruleIgnored(r, ig) || (G.tf.single && qty(r.c.k)) ? 1 : 0]); }
   const pv = p => ({
     nm: p.nm, at: p.atty, hc: p.hand.length, dc: p.deck.length,
     h: p.i === pi ? p.hand.map(cv) : null,
@@ -787,4 +793,4 @@ function viewFor(pi, logN = 60) {
     wait: pend && pend.pi !== pi ? pend.pi : -1,
   };
 }
-if (typeof module !== 'undefined') module.exports = { D, ATT, PRESETS, NONNORMAL, deckCheck, newGame, runGame, viewFor, HOOK, get G() { return G; } };
+if (typeof module !== 'undefined') module.exports = { D, ATT, PRESETS, NONNORMAL, SUITS, SYM, SNAME, deckCheck, newGame, runGame, viewFor, chipFor, HOOK, get G() { return G; } };
